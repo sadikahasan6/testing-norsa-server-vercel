@@ -1,0 +1,9 @@
+{
+  "name": "testing-norsa-server-vercel",
+  "private": true,
+  "scripts": {
+    "dev": "bun run dev",
+    "build": "echo 'build step'",
+    "server": "bun exec ./norsa-server"
+  }
+}

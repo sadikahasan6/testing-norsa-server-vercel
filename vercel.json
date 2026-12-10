@@ -1,8 +1,8 @@
 {
-  "framework": "bun",
-  "functions": {
-    "api/route.ts": {
-      "runtime": "bun"
+  "builds": [
+    {
+      "src": "dist/**",
+      "use": "@vercel/static"
     }
-  }
+  ]
 }
