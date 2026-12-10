@@ -1,8 +1,4 @@
 {
-  "devDependencies": {
-    "@types/node": "^26.6.11",
-    "playwright": "^1.65.2"
-  },
   "name": "new-folder",
   "version": "1.0.0",
   "description": "",
