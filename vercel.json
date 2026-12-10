@@ -1,0 +1,8 @@
+{
+  "framework": "bun",
+  "functions": {
+    "api/route.ts": {
+      "runtime": "bun"
+    }
+  }
+}
