@@ -1,5 +1,2 @@
-dist
-dist-static
-.env
 .vercel
 node_modules
