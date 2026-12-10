@@ -3,7 +3,8 @@ import { chmodSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
 const INTERNAL_PORT = 8080;
-const BIN_PATH = join(process.cwd(), "bin", "server");
+const BIN_DIR = join(process.cwd(), "bin");
+const BIN_PATH = join(BIN_DIR, "norsa-server");
 
 let proc: ReturnType<typeof Bun.spawn> | null = null;
 let readyPromise: Promise<void> | null = null;
@@ -23,7 +24,10 @@ function ensureServerRunning() {
       // Ignore if already executable on read-only layer
     }
 
+    // The binary serves dist/ relative to its working directory,
+    // and dist/ lives next to it in bin/dist, so run it from bin/.
     proc = Bun.spawn([BIN_PATH], {
+      cwd: BIN_DIR,
       env: { ...process.env, PORT: String(INTERNAL_PORT) },
       stdout: "inherit",
       stderr: "inherit",
@@ -39,14 +43,25 @@ function ensureServerRunning() {
       }
     }
     throw new Error("Timed out waiting for custom binary to start");
-  })();
+  })().catch((err) => {
+    // Allow a retry on the next request instead of caching the failure
+    readyPromise = null;
+    throw err;
+  });
 
   return readyPromise;
 }
 
 Bun.serve({
   async fetch(req) {
-    await ensureServerRunning();
+    try {
+      await ensureServerRunning();
+    } catch (err) {
+      return Response.json(
+        { error: err instanceof Error ? err.message : String(err) },
+        { status: 502 },
+      );
+    }
 
     const url = new URL(req.url);
     const targetUrl = `http://127.0.0.1:${INTERNAL_PORT}${url.pathname}${url.search}`;
