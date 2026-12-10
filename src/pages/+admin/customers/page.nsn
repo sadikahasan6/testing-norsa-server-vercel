@@ -1,0 +1,71 @@
+<norsa:head>
+    <title>Azmayn staff — customers</title>
+</norsa:head>
+
+<norsa:script>
+    const customerProfiles = query("SELECT id, email, name, phone, role, createdAt FROM azmayn_profiles ORDER BY id").rows;
+    const customerOrders = query("SELECT code, email, total, status FROM azmayn_orders ORDER BY id DESC").rows;
+
+    const customerCounts = {};
+    const customerCash = {};
+    for (const order of customerOrders) {
+        const key = order.email;
+        customerCounts[key] = (customerCounts[key] || 0) + 1;
+        if (order.status === "delivered") {
+            customerCash[key] = (customerCash[key] || 0) + Number(order.total);
+        }
+    }
+
+    const customerRows = [];
+    for (const profile of customerProfiles) {
+        if (profile.role === "admin") continue;
+        customerRows.push({
+            id: profile.id,
+            email: profile.email,
+            name: profile.name,
+            phone: profile.phone,
+            createdAt: profile.createdAt,
+            orders: customerCounts[profile.email] || 0,
+            cash: customerCash[profile.email] || 0,
+        });
+    }
+</norsa:script>
+
+<StaffOnly>
+<section class="px-5 py-8 sm:px-8">
+    <p class="text-xs font-semibold uppercase tracking-wider text-stone-500">People</p>
+    <h1 class="mt-1 text-2xl font-semibold tracking-tight">{customerRows.length} customers</h1>
+    <p class="mt-1 text-sm text-stone-600">Created on the first visit to checkout or the dashboard. Orders follow the email, so a manual reset never loses history.</p>
+
+    {#if customerRows.length === 0}
+    <div class="mt-6 rounded-xl border border-dashed border-stone-300 bg-white px-6 py-14 text-center">
+        <p class="text-base font-medium">No customers yet.</p>
+        <p class="mt-2 text-sm text-stone-600">A profile appears the first time someone checks out.</p>
+    </div>
+    {:else}
+    <div class="mt-6 overflow-hidden rounded-xl border border-stone-200 bg-white">
+        <div class="hidden gap-3 border-b border-stone-200 bg-stone-50 px-5 py-3 text-xs uppercase tracking-wider text-stone-500 sm:grid sm:grid-cols-12">
+    <span class="sm:col-span-4">Customer</span>
+    <span class="sm:col-span-3">Phone</span>
+    <span class="sm:col-span-3">First seen</span>
+    <span class="text-right sm:col-span-1">Orders</span>
+    <span class="text-right sm:col-span-1">Cash</span>
+</div>
+<div class="divide-y divide-stone-100">
+    {#each customerRows as customer}
+    <div class="border-b border-stone-100 flex flex-wrap items-center gap-3 px-5 py-3 sm:grid sm:grid-cols-12">
+        <div class="w-full sm:col-span-4">
+            <span class="font-medium text-stone-900">{customer.name}</span>
+            <span class="block break-all text-xs text-stone-500">{customer.email}</span>
+        </div>
+        <div class="text-xs text-stone-600 sm:col-span-3">{customer.phone !== '' ? customer.phone : '—'}</div>
+        <div class="text-xs text-stone-600 sm:col-span-3">{whenText(customer.createdAt)}</div>
+        <div class="text-sm sm:col-span-1 sm:text-right">{customer.orders}</div>
+        <div class="text-sm font-medium sm:col-span-1 sm:text-right">{taka(customer.cash)}</div>
+    </div>
+    {/each}
+</div>
+    </div>
+    {/if}
+</section>
+</StaffOnly>

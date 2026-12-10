@@ -1,0 +1,361 @@
+<norsa:head>
+    <meta name="description" content="Browse Azmayn shoes, eyewear, bags, denim and accessories. Filter by size, sort by price, all cash on delivery." />
+    <title>Azmayn — shop the new season</title>
+</norsa:head>
+
+<!--
+  The whole catalogue is loaded once and then filtered in the browser, so
+  changing category, size, sort or the search box updates the grid instantly
+  without a navigation.
+-->
+<norsa:script>
+    const shopAll = query("SELECT id, slug, sku, name, description, price, compareAt, stock, stockBySize, category, sizes, badge, image FROM azmayn_products WHERE active = 1 ORDER BY featured DESC, id").rows;
+
+    const shopCats = [];
+    for (const product of shopAll) {
+        if (shopCats.indexOf(product.category) < 0) shopCats.push(product.category);
+    }
+    shopCats.sort();
+
+    const shopSizeOptions = [];
+    for (const product of shopAll) {
+        for (const size of sizeList(product.sizes)) {
+            if (shopSizeOptions.indexOf(size) < 0) shopSizeOptions.push(size);
+        }
+    }
+
+    let shopTerm = page.query.q || "";
+    let shopCat = page.query.c || "All";
+    let shopSize = "All";
+    let shopSort = page.query.sort || "new";
+    let shopStock = false;
+    let shopShown = [];
+    let shopSizes = "";
+    let shopAddedId = 0;
+    let shopSaved = [];
+    let shopNotice = "";
+
+    // A built page keeps the query it was rendered with, so read the real
+    // address before the first shopApply(): links like /products?c=Bags must
+    // still filter after a build, not only in the dev server. The popstate
+    // handler reads the address the same way after Back or Forward.
+    fn shopReadUrl() {
+        const params = new URLSearchParams(location.search);
+        const cat = params.get("c");
+        shopCat = cat ? cat : "All";
+        const term = params.get("q");
+        shopTerm = term !== null ? term : "";
+        const sort = params.get("sort");
+        shopSort = sort ? sort : "new";
+        const size = params.get("size");
+        shopSize = size ? size : "All";
+        const stock = params.get("stock");
+        shopStock = stock === "1" || stock === "true";
+    }
+
+    shopReadUrl();
+
+    fn shopApply() {
+        const needle = shopTerm.trim().toLowerCase();
+        const next = [];
+        for (const product of shopAll) {
+            if (shopCat !== "All" && product.category !== shopCat) continue;
+            if (shopStock && Number(product.stock) <= 0) continue;
+            if (shopSize !== "All" && sizeList(product.sizes).indexOf(shopSize) < 0) continue;
+            if (needle !== "") {
+                const haystack = (product.name + " " + product.sku + " " + product.category + " " + product.description).toLowerCase();
+                if (haystack.indexOf(needle) < 0) continue;
+            }
+            next.push(product);
+        }
+
+        if (shopSort === "low") {
+            next.sort((left, right) => Number(left.price) - Number(right.price));
+        } else if (shopSort === "high") {
+            next.sort((left, right) => Number(right.price) - Number(left.price));
+        } else if (shopSort === "name") {
+            next.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+        } else if (shopSort === "sale") {
+            next.sort((left, right) => Number(right.compareAt) - Number(left.compareAt));
+        } else {
+            next.sort((left, right) => Number(left.id) - Number(right.id));
+        }
+
+        shopShown = next;
+        shopSyncUrl();
+    }
+
+    // A shared or bookmarked link must reopen the same list, so keep the
+    // address in step with the filters. replaceState adds no history entries.
+    fn shopSyncUrl() {
+        const params = new URLSearchParams();
+        if (shopCat !== "All") params.set("c", shopCat);
+        if (shopTerm.trim() !== "") params.set("q", shopTerm.trim());
+        if (shopSize !== "All") params.set("size", shopSize);
+        if (shopSort !== "new") params.set("sort", shopSort);
+        if (shopStock) params.set("stock", "1");
+        const search = params.toString();
+        const next = location.pathname + (search !== "" ? "?" + search : "");
+        if (next !== location.pathname + location.search) {
+            try {
+                history.replaceState(null, "", next);
+            } catch (error) {}
+        }
+    }
+
+    fn shopTyped() {
+        const field = document.getElementById("shop-search");
+        shopTerm = field ? field.value : "";
+        shopApply();
+    }
+
+    fn shopPick(cat) {
+        shopCat = cat;
+        shopApply();
+    }
+
+    fn shopPickAll() {
+        shopCat = "All";
+        shopApply();
+    }
+
+    fn shopPickSize() {
+        const field = document.getElementById("shop-size");
+        shopSize = field ? field.value : "All";
+        shopApply();
+    }
+
+    fn shopPickSort() {
+        const field = document.getElementById("shop-sort");
+        shopSort = field ? field.value : "new";
+        shopApply();
+    }
+
+    fn shopToggleStock() {
+        shopStock = !shopStock;
+        shopApply();
+    }
+
+    fn shopQuickAdd(product) {
+        if (Number(product.stock) <= 0) return;
+        cartAdd(Number(product.id), 1, sizeList(product.sizes).length > 0 ? sizeList(product.sizes)[0] : "");
+        shopAddedId = Number(product.id);
+        shopNotice = product.name + " is in your bag.";
+    }
+
+    fn shopWish(slugOf) {
+        const at = shopSaved.indexOf(slugOf);
+        if (at >= 0) shopSaved.splice(at, 1);
+        else shopSaved.push(slugOf);
+    }
+
+    // Show the filter state in the controls. A <select> ignores a value
+    // attribute, so set it here.
+    fn shopSyncControls() {
+        const searchField = document.getElementById("shop-search");
+        if (searchField && searchField.value !== shopTerm) searchField.value = shopTerm;
+        const sizeField = document.getElementById("shop-size");
+        if (sizeField) sizeField.value = shopSize;
+        const sortField = document.getElementById("shop-sort");
+        if (sortField) sortField.value = shopSort;
+    }
+
+    onMount(() => {
+        try {
+            const raw = localStorage.getItem("azmayn_wishlist");
+            const list = raw ? JSON.parse(raw) : [];
+            if (Array.isArray(list)) shopSaved = list;
+        } catch (error) {}
+
+        shopSyncControls();
+
+        // replaceState adds no history entries, so Back lands on an earlier
+        // page with its own query. Read that query and show the same list.
+        // A client navigation re-runs this script, so the window keeps one
+        // listener and one handler: a second listener would act on the page
+        // the browser moves to, not on this one.
+        window.__shopPop = () => {
+            if (location.pathname !== "/products" && location.pathname !== "/products/") return;
+            shopReadUrl();
+            shopSyncControls();
+            shopApply();
+            // A state change from an event outside the template does not
+            // apply its bindings by itself, so flush the render.
+            if (window.Norsa && window.Norsa.flush) window.Norsa.flush();
+        };
+        if (!window.__shopPopBound) {
+            window.__shopPopBound = true;
+            window.addEventListener("popstate", () => {
+                if (typeof window.__shopPop === "function") window.__shopPop();
+            });
+        }
+    });
+
+    fn shopReset() {
+        shopTerm = "";
+        shopCat = "All";
+        shopSize = "All";
+        shopStock = false;
+        shopSort = "new";
+        const search = document.getElementById("shop-search");
+        if (search) search.value = "";
+        shopApply();
+        const sizeField = document.getElementById("shop-size");
+        if (sizeField) sizeField.value = "All";
+        const sortField = document.getElementById("shop-sort");
+        if (sortField) sortField.value = "new";
+    }
+
+    shopApply();
+</norsa:script>
+
+<SiteHeader />
+
+<main class="mx-auto w-full max-w-6xl flex-1 px-5 py-10">
+    <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-emerald-800">The new season</p>
+            <h1 class="mt-2 font-serif text-3xl font-semibold tracking-tight sm:text-4xl">Everything in stock</h1>
+            <p class="mt-2 max-w-xl text-sm leading-6 text-stone-600">
+                Filter by shelf and size, then add straight to your bag. Delivery is ৳70 in Dhaka and ৳130 outside; you pay in cash.
+            </p>
+        </div>
+        <form method="GET" action="/products" class="flex w-full max-w-sm gap-2">
+            <label class="relative flex-1">
+                <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"><Icon name="search" size="16" /></span>
+                <input id="shop-search" type="search" name="q" value={shopTerm} placeholder="Search shoes, frames, denim…" oninput={shopTyped}
+                    class="h-10 w-full rounded-lg border border-stone-300 bg-white pl-9 pr-3 text-sm outline-none focus:border-emerald-600" />
+            </label>
+            <button type="submit" class="h-10 rounded-lg bg-emerald-700 px-4 text-sm font-medium text-white hover:bg-emerald-800">Search</button>
+            {#if shopCat !== "All"}<input type="hidden" name="c" value={shopCat} />{/if}
+            {#if shopSize !== "All"}<input type="hidden" name="size" value={shopSize} />{/if}
+            {#if shopSort !== "new"}<input type="hidden" name="sort" value={shopSort} />{/if}
+            {#if shopStock}<input type="hidden" name="stock" value="1" />{/if}
+        </form>
+    </div>
+
+    <div class="mt-6 overflow-hidden rounded-2xl border border-stone-200 bg-white">
+        <CategoryFilter>
+            <button type="button" onclick={shopPickAll} class="rounded-full border px-3 py-1 text-xs font-medium transition {shopCat === 'All' ? 'border-stone-900 bg-stone-900 text-white' : 'border-stone-300 text-stone-700 hover:border-stone-400'}">All</button>
+            {#each shopCats as shelf}
+            <button type="button" onclick={() => shopPick(shelf)} class="rounded-full border px-3 py-1 text-xs font-medium transition {shopCat === shelf ? 'border-stone-900 bg-stone-900 text-white' : 'border-stone-300 text-stone-700 hover:border-stone-400'}">{shelf}</button>
+            {/each}
+        </CategoryFilter>
+
+        <div class="flex flex-wrap items-end gap-4 px-4 py-3">
+            <label class="flex items-center gap-2 text-xs text-stone-600">
+                <span class="font-medium">Size</span>
+                <span class="relative">
+                    <select id="shop-size" onchange={shopPickSize} value={shopSize} class="h-9 appearance-none rounded-lg border border-stone-300 bg-white pl-3 pr-8 text-sm outline-none focus:border-emerald-600">
+                        <option value="All">All sizes</option>
+                        {#each shopSizeOptions as size}
+                        <option value={size}>{size}</option>
+                        {/each}
+                    </select>
+                    <span class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-stone-400"><Icon name="chevron-down" size="15" /></span>
+                </span>
+            </label>
+
+            <label class="flex items-center gap-2 text-xs text-stone-600">
+                <span class="font-medium">Sort</span>
+                <span class="relative">
+                    <select id="shop-sort" onchange={shopPickSort} value={shopSort} class="h-9 appearance-none rounded-lg border border-stone-300 bg-white pl-3 pr-8 text-sm outline-none focus:border-emerald-600">
+                        <option value="new">Newest first</option>
+                        <option value="low">Price: low to high</option>
+                        <option value="high">Price: high to low</option>
+                        <option value="name">Name A–Z</option>
+                        <option value="sale">Biggest saving</option>
+                    </select>
+                    <span class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-stone-400"><Icon name="chevron-down" size="15" /></span>
+                </span>
+            </label>
+
+            <button type="button" onclick={shopToggleStock} class="flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-medium {shopStock ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : 'border-stone-300 text-stone-700 hover:border-stone-400'}">
+                <span class={shopStock ? "text-emerald-700" : "text-stone-400"}><Icon name="check" size="14" /></span>
+                In stock only
+            </button>
+
+            <span class="ml-auto text-xs text-stone-500">{shopShown.length} of {shopAll.length} products</span>
+        </div>
+    </div>
+
+    {#if shopShown.length === 0}
+    <div class="mt-8 rounded-2xl border border-dashed border-stone-300 bg-white px-6 py-16 text-center">
+        <span class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-stone-100 text-stone-500"><Icon name="search" size="22" /></span>
+        <p class="mt-4 text-lg font-medium">Nothing matches those filters.</p>
+        <p class="mt-2 text-sm text-stone-600">Try a shorter word, or clear the filters and browse every shelf.</p>
+        <button type="button" onclick={shopReset} class="mt-5 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800">Clear filters</button>
+    </div>
+    {:else}
+    {#if shopNotice !== ""}
+    <p class="mt-5 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-900"><span class="mt-0.5"><Icon name="check" size="16" /></span>{shopNotice}</p>
+    {/if}
+
+    <div class="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {#each shopShown as item}
+        <article class="relative flex flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white">
+            <div class="relative">
+                <a href={"/products/" + item.slug} class="block aspect-square overflow-hidden bg-stone-100">
+                    <img src={"/shop/" + item.image} alt={item.name} class="h-full w-full object-cover" loading="lazy" />
+                </a>
+                <div class="absolute left-3 top-3 flex flex-col items-start gap-1.5">
+                    {#if item.badge !== ""}
+                    <span class="rounded-full bg-stone-900 px-2.5 py-1 text-[11px] font-medium uppercase tracking-wider text-white">{item.badge}</span>
+                    {/if}
+                    {#if Number(item.compareAt) > Number(item.price)}
+                    <span class="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-medium text-amber-900">−{Math.round(((Number(item.compareAt) - Number(item.price)) / Number(item.compareAt)) * 100)}%</span>
+                    {/if}
+                    {#if Number(item.stock) <= 10 && Number(item.stock) > 0}
+                    <span class="rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-rose-800">Only {item.stock} left</span>
+                    {/if}
+                </div>
+                <button type="button" onclick={() => shopWish(item.slug)} class="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 bg-white/95 hover:border-stone-300" aria-label="Save for later">
+                    <span class={shopSaved.indexOf(item.slug) >= 0 ? "text-rose-700" : "text-stone-500"}><Icon name="heart" size="17" /></span>
+                </button>
+            </div>
+            <div class="flex flex-1 flex-col gap-2 p-4">
+                <div class="flex items-center justify-between gap-2 text-[11px] uppercase tracking-wider text-stone-500">
+                    <span>{item.category}</span>
+                    <span class="font-mono text-[11px] tracking-normal text-stone-400">{item.sku}</span>
+                </div>
+                <a href={"/products/" + item.slug} class="text-sm font-medium leading-5 text-stone-900 hover:text-emerald-800">{item.name}</a>
+                <div class="mt-auto flex items-end justify-between gap-2 pt-1">
+                    <div class="flex flex-wrap items-baseline gap-x-2">
+                        <span class="text-base font-semibold tracking-tight">{taka(item.price)}</span>
+                        {#if Number(item.compareAt) > Number(item.price)}
+                        <span class="text-xs text-stone-400 line-through">{taka(item.compareAt)}</span>
+                        {/if}
+                    </div>
+                    {#if sizeList(item.sizes).length > 1}
+                    <span class="text-[11px] text-stone-500">{sizeList(item.sizes).length} sizes</span>
+                    {/if}
+                </div>
+                {#if Number(item.stock) > 0}
+                    {#if sizeList(item.sizes).length > 1}
+                    <a href={"/products/" + item.slug} class="flex items-center justify-center gap-1.5 rounded-lg border border-stone-300 px-3 py-2 text-xs font-medium text-stone-800 hover:border-emerald-700 hover:bg-emerald-50">
+                        <Icon name="size" size="15" />
+                        Pick a size
+                    </a>
+                    {:else}
+                    <button type="button" onclick={() => shopQuickAdd(item)} class="flex items-center justify-center gap-1.5 rounded-lg bg-stone-900 px-3 py-2 text-xs font-medium text-white hover:bg-stone-800">
+                        {#if shopAddedId === Number(item.id)}
+                        <Icon name="check" size="15" />
+                        Added to bag
+                        {:else}
+                        <Icon name="bag" size="15" />
+                        Quick add
+                        {/if}
+                    </button>
+                    {/if}
+                {:else}
+                <span class="flex items-center justify-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-medium text-stone-400">
+                    <Icon name="alert" size="15" />
+                    Sold out
+                </span>
+                {/if}
+            </div>
+        </article>
+        {/each}
+    </div>
+    {/if}
+</main>

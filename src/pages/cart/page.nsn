@@ -1,0 +1,163 @@
+<norsa:head>
+    <title>Azmayn — your bag</title>
+</norsa:head>
+
+<norsa:script>
+    let cartLines = [];
+    let cartSubtotal = 0;
+    let cartShipping = 7000;
+    let cartTotal = 0;
+    let cartLeft = 0;
+    let cartProgress = 0;
+
+    fn cartHydrate() {
+        const stored = cartRead();
+        const next = [];
+        let subtotal = 0;
+        for (const entry of stored) {
+            const found = query("SELECT id, slug, sku, name, price, stock, stockBySize, sizes, image FROM azmayn_products WHERE id = $1 AND active = 1", [entry.id]).rows;
+            if (found.length === 0) continue;
+            const product = found[0];
+            const stock = sizeStock(product, entry.size);
+            const qty = Math.min(entry.qty, stock);
+            if (qty <= 0) continue;
+            next.push({
+                id: Number(product.id),
+                slug: product.slug,
+                sku: product.sku,
+                name: product.name,
+                price: Number(product.price),
+                image: product.image,
+                stock: stock,
+                qty: qty,
+                size: entry.size,
+            });
+            subtotal += Number(product.price) * qty;
+        }
+        cartLines = next;
+        cartSubtotal = subtotal;
+        cartShipping = subtotal >= 300000 ? 0 : 7000;
+        cartTotal = subtotal + cartShipping;
+        cartLeft = Math.max(0, 300000 - subtotal);
+        cartProgress = Math.min(100, Math.round((subtotal / 300000) * 100));
+        azCartTotal = next.reduce((sum, line) => sum + line.qty, 0);
+        if (next.length !== stored.length) {
+            cartSave(next.map((line) => ({ id: line.id, qty: line.qty, size: line.size })));
+        }
+    }
+
+    fn cartStep(id, size, delta) {
+        for (const line of cartLines) {
+            if (line.id === id && line.size === size) {
+                const wanted = line.qty + delta;
+                if (wanted > line.stock) return;
+                cartSet(id, size, wanted);
+            }
+        }
+        cartHydrate();
+    }
+
+    fn cartDrop(id, size) {
+        cartRemove(id, size);
+        cartHydrate();
+    }
+
+    fn cartEmpty() {
+        cartClear();
+        cartHydrate();
+    }
+
+    onMount(() => {
+        try {
+            window.addEventListener("azmayn:cart", cartHydrate);
+        } catch (error) {}
+    });
+
+    cartHydrate();
+</norsa:script>
+
+<SiteHeader />
+
+<main class="mx-auto w-full max-w-6xl flex-1 px-5 py-10">
+    <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-emerald-800">Your bag</p>
+            <h1 class="mt-1 font-serif text-3xl font-semibold tracking-tight">{azCartTotal} item{#if azCartTotal !== 1}s{/if}</h1>
+        </div>
+        {#if cartLines.length > 0}
+        <button type="button" onclick={cartEmpty} class="flex items-center gap-1.5 text-sm font-medium text-stone-500 hover:text-rose-700">
+            <Icon name="trash" size="15" />
+            Empty the bag
+        </button>
+        {/if}
+    </div>
+
+    {#if cartLines.length === 0}
+    <div class="mt-8 rounded-2xl border border-dashed border-stone-300 bg-white px-6 py-16 text-center">
+        <span class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-stone-100 text-stone-500"><Icon name="bag" size="22" /></span>
+        <p class="mt-4 text-lg font-medium">Your bag is empty.</p>
+        <p class="mt-2 text-sm text-stone-600">The sneakers, frames and denim are waiting on the shelf.</p>
+        <a href="/products" class="mt-6 inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-800">
+            Start shopping
+            <IconArrowRight size="16" />
+        </a>
+    </div>
+    {:else}
+    <div class="mt-8 grid gap-8 lg:grid-cols-[1.45fr_0.55fr]">
+        <div class="space-y-4">
+            <div class="rounded-xl border border-stone-200 bg-white px-5 py-4">
+                <div class="flex items-center justify-between gap-3 text-sm">
+                    <span class="flex items-center gap-2 font-medium text-stone-800">
+                        <Icon name="truck" size="17" />
+                        {#if cartLeft > 0}Add {taka(cartLeft)} more for free delivery{:else}Free delivery unlocked{/if}
+                    </span>
+                    <span class="text-xs text-stone-500">{taka(cartSubtotal)} / {taka(300000)}</span>
+                </div>
+                <div class="mt-2.5 h-1.5 w-full rounded-full bg-stone-100">
+                    <div class="h-1.5 rounded-full bg-emerald-600" style={"width:" + cartProgress + "%"}></div>
+                </div>
+            </div>
+
+            <div class="overflow-hidden rounded-xl border border-stone-200 bg-white">
+                <ul>
+                    {#each cartLines as line}
+                    <li class="flex flex-wrap items-center gap-4 border-b border-stone-100 px-5 py-4 last:border-b-0">
+                        <a href={"/products/" + line.slug} class="h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-stone-100">
+                            <img src={"/shop/" + line.image} alt={line.name} class="h-full w-full object-cover" />
+                        </a>
+                        <div class="min-w-0 flex-1">
+                            <a href={"/products/" + line.slug} class="text-sm font-medium text-stone-900 hover:text-emerald-800">{line.name}</a>
+                            <p class="mt-0.5 font-mono text-[11px] tracking-normal text-stone-500">{line.sku}</p>
+                            <p class="mt-0.5 text-xs text-stone-500">{line.size !== "" ? "Size " + line.size + " · " : ""}{taka(line.price)} each · {line.stock} in stock</p>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" onclick={() => cartStep(line.id, line.size, -1)} class="flex h-8 w-8 items-center justify-center rounded-md border border-stone-300 text-stone-700 hover:bg-stone-50"><Icon name="minus" size="14" /></button>
+                            <span class="w-7 text-center text-sm font-medium">{line.qty}</span>
+                            <button type="button" onclick={() => cartStep(line.id, line.size, 1)} class="flex h-8 w-8 items-center justify-center rounded-md border border-stone-300 text-stone-700 hover:bg-stone-50"><Icon name="plus" size="14" /></button>
+                        </div>
+                        <div class="w-20 text-right text-sm font-semibold">{taka(line.price * line.qty)}</div>
+                        <button type="button" onclick={() => cartDrop(line.id, line.size)} class="text-stone-400 hover:text-rose-700" aria-label="Remove"><Icon name="close" size="16" /></button>
+                    </li>
+                    {/each}
+                </ul>
+            </div>
+        </div>
+
+        <aside class="h-fit rounded-xl border border-stone-200 bg-white p-5">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-stone-500">Summary</h2>
+            <dl class="mt-4 space-y-2 text-sm">
+                <div class="flex justify-between"><dt class="text-stone-600">Items</dt><dd class="font-medium">{taka(cartSubtotal)}</dd></div>
+                <div class="flex justify-between"><dt class="text-stone-600">Delivery</dt><dd class="font-medium">{#if cartShipping === 0}Free{:else}{taka(cartShipping)}{/if}</dd></div>
+                <div class="flex justify-between border-t border-stone-200 pt-3 text-base"><dt class="font-medium">Pay on delivery</dt><dd class="font-semibold">{taka(cartTotal)}</dd></div>
+            </dl>
+            <p class="mt-2 text-xs leading-5 text-stone-500">Delivery is ৳70 inside Dhaka and ৳130 outside; the checkout recalculates it for your district.</p>
+            <a href="/checkout" class="mt-5 flex items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-center text-sm font-medium text-white hover:bg-emerald-800">
+                Continue to checkout
+                <IconArrowRight size="16" />
+            </a>
+            <a href="/products" class="mt-2 block rounded-lg border border-stone-300 px-4 py-2.5 text-center text-sm font-medium text-stone-800 hover:bg-stone-50">Keep shopping</a>
+            <p class="mt-3 flex items-center justify-center gap-1.5 text-center text-xs text-stone-500"><Icon name="cash" size="14" /> Cash only, no card details.</p>
+        </aside>
+    </div>
+    {/if}
+</main>

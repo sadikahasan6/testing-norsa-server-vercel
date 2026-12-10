@@ -1,0 +1,277 @@
+<norsa:head>
+    <title>Azmayn — checkout</title>
+</norsa:head>
+
+<norsa:script>
+    const checkoutEmail = norsa.user.username;
+    const checkoutKnown = query("SELECT id, name, phone FROM azmayn_profiles WHERE email = $1", [checkoutEmail]).rows;
+    if (checkoutKnown.length === 0) {
+        query("INSERT INTO azmayn_profiles (email, name, phone, role, createdAt) VALUES ($1, $2, '', 'customer', $3)", [checkoutEmail, norsa.user.name, new Date().toISOString()]);
+    }
+    const checkoutProfile = query("SELECT name, phone FROM azmayn_profiles WHERE email = $1", [checkoutEmail]).rows[0];
+
+    let checkoutLines = [];
+    let checkoutSubtotal = 0;
+    let checkoutShipping = AZ_SHIP_DHAKA;
+    let checkoutTotal = 0;
+    let checkoutError = "";
+    let checkoutBusy = false;
+    let checkoutArea = "inside";
+
+    fn checkoutHydrate() {
+        const stored = cartRead();
+        const next = [];
+        let subtotal = 0;
+        for (const entry of stored) {
+            const found = query("SELECT id, slug, sku, name, price, stock, stockBySize, sizes, image FROM azmayn_products WHERE id = $1 AND active = 1", [entry.id]).rows;
+            if (found.length === 0) continue;
+            const product = found[0];
+            const stock = sizeStock(product, entry.size);
+            const qty = Math.min(entry.qty, stock);
+            if (qty <= 0) continue;
+            next.push({
+                id: Number(product.id),
+                slug: product.slug,
+                sku: product.sku,
+                name: product.name,
+                price: Number(product.price),
+                image: product.image,
+                stock: stock,
+                qty: qty,
+                size: entry.size,
+            });
+            subtotal += Number(product.price) * qty;
+        }
+        checkoutLines = next;
+        checkoutSubtotal = subtotal;
+        checkoutTotal = subtotal + checkoutShipping;
+    }
+
+    // The district field decides the real charge: ৳70 for Dhaka, ৳130 otherwise.
+    fn checkoutPriceArea() {
+        const field = document.getElementById("az-city");
+        const city = field ? field.value.trim() : "";
+        if (city.toLowerCase() === "dhaka") {
+            if (checkoutArea !== "inside") {
+                checkoutArea = "inside";
+                checkoutShipping = AZ_SHIP_DHAKA;
+                checkoutTotal = checkoutSubtotal + checkoutShipping;
+            }
+        } else if (checkoutArea !== "outside") {
+            checkoutArea = "outside";
+            checkoutShipping = AZ_SHIP_OUTSIDE;
+            checkoutTotal = checkoutSubtotal + checkoutShipping;
+        }
+    }
+
+    fn checkoutInside() {
+        checkoutArea = "inside";
+        checkoutShipping = AZ_SHIP_DHAKA;
+        checkoutTotal = checkoutSubtotal + checkoutShipping;
+        const field = document.getElementById("az-city");
+        if (field) field.value = "Dhaka";
+    }
+
+    fn checkoutOutside() {
+        checkoutArea = "outside";
+        checkoutShipping = AZ_SHIP_OUTSIDE;
+        checkoutTotal = checkoutSubtotal + checkoutShipping;
+        const field = document.getElementById("az-city");
+        if (field && field.value.trim().toLowerCase() === "dhaka") field.value = "";
+    }
+
+    fn checkoutPlace() {
+        checkoutError = "";
+        if (checkoutLines.length === 0) {
+            checkoutError = "Your bag is empty, so there is nothing to send.";
+            return;
+        }
+
+        const nameField = document.getElementById("az-name");
+        const phoneField = document.getElementById("az-phone");
+        const addressField = document.getElementById("az-address");
+        const cityField = document.getElementById("az-city");
+        const areaField = document.getElementById("az-area");
+        const noteField = document.getElementById("az-note");
+
+        const name = nameField ? nameField.value.trim() : "";
+        const phone = (phoneField ? phoneField.value : "").replace(/[^0-9]/g, "");
+        const address = addressField ? addressField.value.trim() : "";
+        const city = cityField ? cityField.value.trim() : "";
+        const area = areaField ? areaField.value.trim() : "";
+        const orderNote = noteField ? noteField.value.trim() : "";
+
+        if (name.length < 3) {
+            checkoutError = "Please write the full name of whoever will receive the parcel.";
+            return;
+        }
+        if (!/^01[0-9]{9}$/.test(phone)) {
+            checkoutError = "Enter an 11-digit mobile number that starts with 01.";
+            return;
+        }
+        if (address.length < 10) {
+            checkoutError = "Add a complete address: house, road and a landmark.";
+            return;
+        }
+        if (city === "") {
+            checkoutError = "Tell us which district the parcel goes to.";
+            return;
+        }
+
+        for (const line of checkoutLines) {
+            const fresh = query("SELECT stock, stockBySize, sizes FROM azmayn_products WHERE id = $1", [line.id]).rows;
+            if (fresh.length === 0 || sizeStock(fresh[0], line.size) < line.qty) {
+                checkoutError = line.name + " just sold out. Please lower its quantity in the bag.";
+                checkoutHydrate();
+                return;
+            }
+        }
+
+        checkoutBusy = true;
+        const shipping = city.toLowerCase() === "dhaka" ? AZ_SHIP_DHAKA : AZ_SHIP_OUTSIDE;
+        const total = checkoutSubtotal + shipping;
+        const code = "AZM-" + Date.now().toString(36).toUpperCase() + "-" + Math.floor(Math.random() * 900 + 100);
+        const now = new Date().toISOString();
+
+        query("INSERT INTO azmayn_orders (code, email, name, phone, address, city, area, note, itemsTotal, shipping, total, status, consignmentId, trackingCode, courierStatus, createdAt, updatedAt) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending', '', '', '', $12, $13)", [code, checkoutEmail, name, phone, address, city, area, orderNote, checkoutSubtotal, shipping, total, now, now]);
+
+        for (const line of checkoutLines) {
+            query("INSERT INTO azmayn_order_items (orderCode, productId, name, slug, sku, size, price, qty) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)", [code, line.id, line.name, line.slug, line.sku, line.size, line.price, line.qty]);
+            const fresh = query("SELECT stock, stockBySize, sizes FROM azmayn_products WHERE id = $1", [line.id]).rows;
+            const product = fresh[0];
+            const sizeKeys = sizeList(product.sizes);
+            const hasSize = sizeKeys.length > 0 && line.size !== "";
+            let finalStock = 0;
+            let finalJson = product.stockBySize || "";
+            if (hasSize) {
+                const map = sizeStockMap(product);
+                const current = Number(map[line.size]) || 0;
+                if (current < line.qty) {
+                    checkoutError = line.name + " just sold out. Please lower its quantity in the bag.";
+                    checkoutBusy = false;
+                    checkoutHydrate();
+                    return;
+                }
+                map[line.size] = Math.max(0, current - line.qty);
+                finalStock = sizeKeys.reduce((s, k) => s + (Number(map[k]) || 0), 0);
+                finalJson = JSON.stringify(map);
+            } else {
+                finalStock = Math.max(0, Number(product.stock) - line.qty);
+            }
+            query("UPDATE azmayn_products SET stock = $1, stockBySize = $2 WHERE id = $3", [finalStock, finalJson, line.id]);
+        }
+
+        query("INSERT INTO azmayn_events (orderCode, status, note, createdAt) VALUES ($1, 'pending', 'Order placed with cash on delivery.', $2)", [code, now]);
+        cartClear();
+        azCartTotal = 0;
+        notice("Order " + code + " placed. We will call " + phone + " to confirm it before it ships.");
+        goto("/account");
+    }
+
+    checkoutHydrate();
+</norsa:script>
+
+<SiteHeader />
+
+<main class="mx-auto w-full max-w-6xl flex-1 px-5 py-10">
+    <h1 class="font-serif text-3xl font-semibold tracking-tight">Checkout</h1>
+    <p class="mt-2 text-sm text-stone-600">Pay in cash when the Steadfast rider hands over the parcel. Nothing is charged now.</p>
+
+    {#if checkoutLines.length === 0}
+    <div class="mt-8 rounded-2xl border border-dashed border-stone-300 bg-white px-6 py-16 text-center">
+        <span class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-stone-100 text-stone-500"><Icon name="bag" size="22" /></span>
+        <p class="mt-4 text-lg font-medium">Your bag is empty.</p>
+        <a href="/products" class="mt-5 inline-block rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-800">Fill it first</a>
+    </div>
+    {:else}
+    <div class="mt-8 grid gap-8 lg:grid-cols-[1.3fr_0.7fr]">
+        <section class="rounded-2xl border border-stone-200 bg-white p-6">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-stone-500">Delivery details</h2>
+
+            {#if checkoutError !== ""}
+            <p class="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{checkoutError}</p>
+            {/if}
+
+            <div class="mt-5 grid gap-4 sm:grid-cols-2">
+                <div class="space-y-1.5">
+                    <label for="az-name" class="text-sm font-medium">Recipient name</label>
+                    <input id="az-name" type="text" value={checkoutProfile ? checkoutProfile.name : norsa.user.name}
+                        class="h-10 w-full rounded-lg border border-stone-300 px-3 text-sm outline-none focus:border-emerald-600" />
+                </div>
+                <div class="space-y-1.5">
+                    <label for="az-phone" class="text-sm font-medium">Mobile number</label>
+                    <input id="az-phone" type="tel" value={checkoutProfile ? checkoutProfile.phone : ""} placeholder="01XXXXXXXXX"
+                        class="h-10 w-full rounded-lg border border-stone-300 px-3 text-sm outline-none focus:border-emerald-600" />
+                </div>
+                <div class="space-y-1.5 sm:col-span-2">
+                    <label for="az-address" class="text-sm font-medium">Full address</label>
+                    <textarea id="az-address" rows="3" placeholder="House, road, block, landmark"
+                        class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"></textarea>
+                </div>
+                <div class="space-y-1.5">
+                    <label for="az-city" class="text-sm font-medium">District</label>
+                    <input id="az-city" type="text" value="Dhaka" oninput={checkoutPriceArea}
+                        class="h-10 w-full rounded-lg border border-stone-300 px-3 text-sm outline-none focus:border-emerald-600" />
+                </div>
+                <div class="space-y-1.5">
+                    <label for="az-area" class="text-sm font-medium">Area (optional)</label>
+                    <input id="az-area" type="text" placeholder="Dhanmondi"
+                        class="h-10 w-full rounded-lg border border-stone-300 px-3 text-sm outline-none focus:border-emerald-600" />
+                </div>
+                <div class="space-y-1.5 sm:col-span-2">
+                    <label for="az-note" class="text-sm font-medium">Note for the rider (optional)</label>
+                    <input id="az-note" type="text" placeholder="Call before entering the gate"
+                        class="h-10 w-full rounded-lg border border-stone-300 px-3 text-sm outline-none focus:border-emerald-600" />
+                </div>
+            </div>
+
+            <div class="mt-6 border-t border-stone-200 pt-5">
+                <p class="text-sm font-medium">Where should it go?</p>
+                <div class="mt-2 flex flex-wrap gap-2 text-sm">
+                    <button type="button" onclick={checkoutInside} class="flex items-center gap-2 rounded-lg border px-3 py-1.5 font-medium {checkoutArea === 'inside' ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : 'border-stone-300 bg-white text-stone-700 hover:border-emerald-600'}">
+                        <Icon name="pin" size="15" />
+                        Inside Dhaka · ৳70
+                    </button>
+                    <button type="button" onclick={checkoutOutside} class="flex items-center gap-2 rounded-lg border px-3 py-1.5 font-medium {checkoutArea === 'outside' ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : 'border-stone-300 bg-white text-stone-700 hover:border-emerald-600'}">
+                        <Icon name="truck" size="15" />
+                        Outside Dhaka · ৳130
+                    </button>
+                </div>
+                <p class="mt-2 text-xs text-stone-500">The district you type decides the real charge: ৳70 for Dhaka, ৳130 everywhere else.</p>
+            </div>
+
+            <button type="button" onclick={checkoutPlace} class="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-3 text-sm font-medium text-white hover:bg-emerald-800">
+                {#if checkoutBusy}Placing the order…{:else}Place the order — pay {taka(checkoutTotal)} on delivery{/if}
+            </button>
+            <p class="mt-3 text-center text-xs text-stone-500">Signed in as {checkoutEmail}. We may call to confirm before shipping.</p>
+        </section>
+
+        <aside class="h-fit rounded-2xl border border-stone-200 bg-white p-5">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-stone-500">In the parcel</h2>
+            <ul class="mt-4 space-y-3 text-sm">
+                {#each checkoutLines as line}
+                <li class="flex items-start gap-3">
+                    <a href={"/products/" + line.slug} class="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-stone-100">
+                        <img src={"/shop/" + line.image} alt={line.name} class="h-full w-full object-cover" />
+                    </a>
+                    <span class="min-w-0 flex-1">
+                        <span class="font-medium text-stone-900">{line.name}</span>
+                        <span class="block text-xs text-stone-500">{line.size !== "" ? "Size " + line.size + " · " : ""}{line.qty} × {taka(line.price)}</span>
+                    </span>
+                    <span class="font-medium">{taka(line.price * line.qty)}</span>
+                </li>
+                {/each}
+            </ul>
+            <dl class="mt-5 space-y-2 border-t border-stone-200 pt-4 text-sm">
+                <div class="flex justify-between"><dt class="text-stone-600">Items</dt><dd>{taka(checkoutSubtotal)}</dd></div>
+                <div class="flex justify-between"><dt class="text-stone-600">Delivery</dt><dd>{taka(checkoutShipping)}</dd></div>
+                <div class="flex justify-between text-base"><dt class="font-medium">Cash on delivery</dt><dd class="font-semibold">{taka(checkoutTotal)}</dd></div>
+            </dl>
+            <a href="/cart" class="mt-4 flex items-center justify-center gap-1.5 text-center text-xs font-medium text-stone-500 hover:text-emerald-800">
+                <Icon name="arrow-left" size="14" />
+                Back to the bag
+            </a>
+        </aside>
+    </div>
+    {/if}
+</main>

@@ -1,0 +1,259 @@
+<norsa:head>
+    <meta name="description" content="Azmayn — shoes, eyewear, bags and denim delivered across Bangladesh, paid in cash on delivery." />
+    <title>Azmayn — footwear, eyewear and everyday carry</title>
+</norsa:head>
+
+<!--
+  Cards are written out here, in the catalogue and beside a product instead of
+  living in a component: Norsa 0.0.5 expands components before the page script
+  runs, so a component cannot take props from inside an `{#each}` loop.
+-->
+<norsa:script>
+    const homeProducts = query("SELECT id, slug, sku, name, price, compareAt, stock, stockBySize, category, sizes, badge, image FROM azmayn_products WHERE active = 1 ORDER BY featured DESC, id LIMIT 10").rows;
+    const homeCats = query("SELECT category, COUNT(*) AS total FROM azmayn_products WHERE active = 1 GROUP BY category ORDER BY category").rows;
+
+    const homeArt = {
+        Shoes: "runner-low-top.jpg",
+        Eyewear: "wayfarer-sunglasses.jpg",
+        Bags: "everyday-tote.jpg",
+        Denim: "denim-jacket.jpg",
+        Accessories: "canvas-cap.jpg",
+    };
+
+    const homeTiles = [];
+    for (const shelf of homeCats) {
+        homeTiles.push({ name: shelf.category, total: shelf.total, image: homeArt[shelf.category] || "runner-low-top.jpg" });
+    }
+
+    const homeNew = homeProducts.slice(0, 4);
+    const homePicks = homeProducts.slice(4, 8);
+    const homeHero = homeProducts.length > 0 ? homeProducts[0] : null;
+</norsa:script>
+
+<SiteHeader />
+
+<main class="flex-1">
+    <section data-reveal class="mx-auto grid max-w-6xl items-center gap-10 px-5 pb-14 pt-10 sm:pt-14 lg:grid-cols-[1.05fr_0.95fr]">
+        <div>
+            <p class="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">
+                <IconSparkles size="14" />
+                New season · cash on delivery
+            </p>
+            <h1 class="mt-5 font-serif text-4xl font-semibold leading-tight tracking-tight text-stone-900 sm:text-6xl">
+                Footwear, frames<br />
+                and <span class="text-emerald-800">everyday carry.</span>
+            </h1>
+            <p class="mt-5 max-w-xl text-base leading-7 text-stone-600 sm:text-lg sm:leading-8">
+                A tight edit of leather sneakers, suede boots, acetate frames, totes and denim.
+                Order today, pay the Steadfast rider in cash when the parcel reaches your door.
+            </p>
+            <div class="mt-7 flex flex-wrap items-center gap-3">
+                <a href="/products" class="inline-flex items-center gap-2 rounded-lg bg-stone-900 px-5 py-3 text-sm font-medium text-white hover:bg-stone-800">
+                    Shop the new season
+                    <IconArrowRight size="16" />
+                </a>
+                <a href="/products?c=Shoes" class="rounded-lg border border-stone-300 bg-white px-5 py-3 text-sm font-medium text-stone-800 hover:border-stone-400">All shoes</a>
+            </div>
+            <dl class="mt-9 grid max-w-lg grid-cols-3 gap-4 border-t border-stone-200 pt-6 text-sm">
+                <div>
+                    <dt class="text-stone-500">Sizes</dt>
+                    <dd class="mt-1 font-semibold text-stone-900">EU 39–44</dd>
+                </div>
+                <div>
+                    <dt class="text-stone-500">Delivery</dt>
+                    <dd class="mt-1 font-semibold text-stone-900">৳70 in Dhaka</dd>
+                </div>
+                <div>
+                    <dt class="text-stone-500">Payment</dt>
+                    <dd class="mt-1 font-semibold text-stone-900">Cash on delivery</dd>
+                </div>
+            </dl>
+        </div>
+
+        <div class="relative">
+            <div data-reveal class="overflow-hidden rounded-3xl border border-stone-200 bg-stone-100 shadow-sm az-zoom">
+                <img src="/shop/runner-low-top.jpg" alt="Cream leather low-top sneakers" class="aspect-square w-full object-cover" />
+            </div>
+
+            {#if homeHero}
+            <div class="az-float absolute bottom-4 left-4 right-4 flex items-center gap-3 rounded-2xl border border-stone-200 bg-white/95 p-3">
+                <span class="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-stone-100">
+                    <img src={"/shop/" + homeHero.image} alt={homeHero.name} class="h-full w-full object-cover" />
+                </span>
+                <div class="min-w-0 flex-1">
+                    <a href={"/products/" + homeHero.slug} class="block text-sm font-medium text-stone-900 hover:text-emerald-800">{homeHero.name}</a>
+                    <p class="mt-0.5 font-mono text-[11px] tracking-normal text-stone-500">{homeHero.sku}</p>
+                </div>
+                <span class="text-sm font-semibold text-stone-900">{taka(homeHero.price)}</span>
+            </div>
+            {/if}
+        </div>
+    </section>
+
+    <section data-reveal class="border-y border-stone-200 bg-white">
+        <div class="mx-auto grid max-w-6xl gap-5 px-5 py-6 sm:grid-cols-4">
+            <div class="flex items-center gap-3">
+                <span class="flex h-10 w-10 items-center justify-center rounded-full bg-stone-100 text-stone-700"><Icon name="truck" size="19" /></span>
+                <div>
+                    <p class="text-sm font-medium">Tracked with Steadfast</p>
+                    <p class="text-xs text-stone-500">Follow every parcel</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-3">
+                <span class="flex h-10 w-10 items-center justify-center rounded-full bg-stone-100 text-stone-700"><Icon name="cash" size="19" /></span>
+                <div>
+                    <p class="text-sm font-medium">Cash on delivery</p>
+                    <p class="text-xs text-stone-500">No card needed</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-3">
+                <span class="flex h-10 w-10 items-center justify-center rounded-full bg-stone-100 text-stone-700"><Icon name="size" size="19" /></span>
+                <div>
+                    <p class="text-sm font-medium">Free size swaps</p>
+                    <p class="text-xs text-stone-500">Inside 14 days</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-3">
+                <span class="flex h-10 w-10 items-center justify-center rounded-full bg-stone-100 text-stone-700"><Icon name="phone" size="19" /></span>
+                <div>
+                    <p class="text-sm font-medium">We call to confirm</p>
+                    <p class="text-xs text-stone-500">Before it ships</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section data-reveal class="mx-auto max-w-6xl px-5 py-12">
+        <SectionHeading eyebrow="Five shelves" title="Shop by category" href="/products" action="See all products" />
+
+        <div class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {#each homeTiles as tile}
+            <a data-reveal href={"/products?c=" + encodeURIComponent(tile.name)} class="relative flex h-44 flex-col justify-end overflow-hidden rounded-2xl border border-stone-200 bg-stone-100 p-5 shadow-sm az-lift az-zoom">
+                <img src={"/shop/" + tile.image} alt={tile.name} class="absolute inset-0 h-full w-full object-cover" />
+                <span class="absolute inset-0 bg-stone-900/25"></span>
+                <span class="relative block font-serif text-xl font-semibold tracking-tight text-white">{tile.name}</span>
+                <span class="relative mt-0.5 block text-xs text-stone-100">{tile.total} products</span>
+                <span class="relative mt-3 inline-flex w-fit items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-stone-900">
+                    Shop now
+                    <IconArrowRight size="13" />
+                </span>
+            </a>
+            {/each}
+        </div>
+    </section>
+
+    <section data-reveal class="border-y border-stone-200 bg-white">
+        <div class="mx-auto max-w-6xl px-5 py-12">
+            <SectionHeading eyebrow="Just landed" title="New this week" href="/products?sort=new" action="Shop new in" />
+
+            <div class="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                {#each homeNew as item}
+                <article data-reveal class="flex flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm az-lift az-zoom">
+                    <a href={"/products/" + item.slug} class="relative block aspect-square overflow-hidden bg-stone-100">
+                        <img src={"/shop/" + item.image} alt={item.name} class="h-full w-full object-cover" />
+                        {#if item.badge !== ""}
+                        <span class="absolute left-3 top-3 rounded-full bg-stone-900 px-2.5 py-1 text-[11px] font-medium uppercase tracking-wider text-white">{item.badge}</span>
+                        {/if}
+                        {#if Number(item.compareAt) > Number(item.price)}
+                        <span class="absolute right-3 top-3 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-medium text-amber-900">−{Math.round(((Number(item.compareAt) - Number(item.price)) / Number(item.compareAt)) * 100)}%</span>
+                        {/if}
+                    </a>
+                    <div class="flex flex-1 flex-col gap-2 p-4">
+                        <div class="flex items-center justify-between gap-2 text-[11px] uppercase tracking-wider text-stone-500">
+                            <span>{item.category}</span>
+                            <span class="font-mono text-[11px] tracking-normal text-stone-400">{item.sku}</span>
+                        </div>
+                        <a href={"/products/" + item.slug} class="text-sm font-medium leading-5 text-stone-900 hover:text-emerald-800">{item.name}</a>
+                        <div class="mt-auto flex items-baseline gap-2 pt-1">
+                            <span class="text-base font-semibold tracking-tight">{taka(item.price)}</span>
+                            {#if Number(item.compareAt) > Number(item.price)}
+                            <span class="text-xs text-stone-400 line-through">{taka(item.compareAt)}</span>
+                            {/if}
+                        </div>
+                        <a href={"/products/" + item.slug} class="flex items-center justify-center gap-1.5 rounded-lg border border-stone-300 px-3 py-2 text-xs font-medium text-stone-800 hover:border-emerald-700 hover:bg-emerald-50">
+                            <Icon name="bag" size="15" />
+                            View &amp; add
+                        </a>
+                    </div>
+                </article>
+                {/each}
+            </div>
+        </div>
+    </section>
+
+    <section data-reveal class="mx-auto grid max-w-6xl items-center gap-10 px-5 py-14 lg:grid-cols-2">
+        <div data-reveal class="overflow-hidden rounded-3xl border border-stone-200 bg-stone-100 shadow-sm az-zoom">
+            <img src="/shop/everyday-tote.jpg" alt="Leather tote bag" class="aspect-square w-full object-cover" />
+        </div>
+        <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-emerald-800">The capsule</p>
+            <h2 class="mt-2 font-serif text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">One bag, one pair,<br />one frame — done.</h2>
+            <p class="mt-4 max-w-lg text-base leading-7 text-stone-600">
+                We keep the range small on purpose. Every piece is chosen to work with the rest,
+                so you can build a wardrobe that fits in a weekend bag.
+            </p>
+            <a href="/products?c=Bags" class="mt-6 inline-flex items-center gap-2 rounded-lg bg-stone-900 px-5 py-3 text-sm font-medium text-white hover:bg-stone-800">
+                Shop bags
+                <IconArrowRight size="16" />
+            </a>
+        </div>
+    </section>
+
+    <section data-reveal class="border-t border-stone-200 bg-white">
+        <div class="mx-auto max-w-6xl px-5 py-12">
+            <SectionHeading eyebrow="Editors' picks" title="Worn together" href="/products?sort=sale" action="See what is on sale" />
+
+            <div class="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                {#each homePicks as item}
+                <article data-reveal class="flex flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm az-lift az-zoom">
+                    <a href={"/products/" + item.slug} class="relative block aspect-square overflow-hidden bg-stone-100">
+                        <img src={"/shop/" + item.image} alt={item.name} class="h-full w-full object-cover" />
+                        {#if Number(item.stock) <= 0}
+                        <span class="absolute left-3 top-3 rounded-full bg-stone-200 px-2.5 py-1 text-[11px] font-medium text-stone-700">Sold out</span>
+                        {:else if Number(item.stock) <= 10}
+                        <span class="absolute left-3 top-3 rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-rose-800">Only {item.stock} left</span>
+                        {/if}
+                    </a>
+                    <div class="flex flex-1 flex-col gap-2 p-4">
+                        <div class="flex items-center justify-between gap-2 text-[11px] uppercase tracking-wider text-stone-500">
+                            <span>{item.category}</span>
+                            <span class="font-mono text-[11px] tracking-normal text-stone-400">{item.sku}</span>
+                        </div>
+                        <a href={"/products/" + item.slug} class="text-sm font-medium leading-5 text-stone-900 hover:text-emerald-800">{item.name}</a>
+                        <div class="mt-auto flex items-baseline gap-2 pt-1">
+                            <span class="text-base font-semibold tracking-tight">{taka(item.price)}</span>
+                            {#if Number(item.compareAt) > Number(item.price)}
+                            <span class="text-xs text-stone-400 line-through">{taka(item.compareAt)}</span>
+                            {/if}
+                        </div>
+                        <a href={"/products/" + item.slug} class="flex items-center justify-center gap-1.5 rounded-lg border border-stone-300 px-3 py-2 text-xs font-medium text-stone-800 hover:border-emerald-700 hover:bg-emerald-50">
+                            <Icon name="bag" size="15" />
+                            View &amp; add
+                        </a>
+                    </div>
+                </article>
+                {/each}
+            </div>
+        </div>
+    </section>
+
+    <section data-reveal class="border-t border-stone-200 bg-stone-900 text-stone-100">
+        <div class="mx-auto grid max-w-6xl gap-8 px-5 py-12 sm:grid-cols-3">
+            <div>
+                <span class="flex h-10 w-10 items-center justify-center rounded-full bg-stone-800 text-emerald-300"><Icon name="bag" size="19" /></span>
+                <p class="mt-4 font-serif text-lg font-semibold">1 · Fill your bag</p>
+                <p class="mt-2 text-sm leading-6 text-stone-400">Pick your size, add it to the bag. No online payment, ever.</p>
+            </div>
+            <div>
+                <span class="flex h-10 w-10 items-center justify-center rounded-full bg-stone-800 text-emerald-300"><Icon name="phone" size="19" /></span>
+                <p class="mt-4 font-serif text-lg font-semibold">2 · We call to confirm</p>
+                <p class="mt-2 text-sm leading-6 text-stone-400">Our team confirms the address and size by phone before it leaves.</p>
+            </div>
+            <div>
+                <span class="flex h-10 w-10 items-center justify-center rounded-full bg-stone-800 text-emerald-300"><Icon name="cash" size="19" /></span>
+                <p class="mt-4 font-serif text-lg font-semibold">3 · Pay the rider</p>
+                <p class="mt-2 text-sm leading-6 text-stone-400">Track it from your dashboard and hand the cash to the Steadfast rider.</p>
+            </div>
+        </div>
+    </section>
+</main>

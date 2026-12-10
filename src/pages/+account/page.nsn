@@ -1,0 +1,129 @@
+<norsa:head>
+    <title>Azmayn — your account</title>
+</norsa:head>
+
+<norsa:script>
+    const accountEmail = norsa.user.username;
+    const accountKnown = query("SELECT id FROM azmayn_profiles WHERE email = $1", [accountEmail]).rows;
+    if (accountKnown.length === 0) {
+        query("INSERT INTO azmayn_profiles (email, name, phone, role, createdAt) VALUES ($1, $2, '', 'customer', $3)", [accountEmail, norsa.user.name, new Date().toISOString()]);
+    }
+    const accountProfile = query("SELECT name, phone, role FROM azmayn_profiles WHERE email = $1", [accountEmail]).rows[0];
+    const accountOrders = query("SELECT id, code, total, status, consignmentId, trackingCode, courierStatus, createdAt FROM azmayn_orders WHERE email = $1 ORDER BY id DESC", [accountEmail]).rows;
+
+    let accountOpen = 0;
+    let accountDone = 0;
+    let accountPaid = 0;
+    for (const order of accountOrders) {
+        if (order.status === "delivered") {
+            accountDone += 1;
+            accountPaid += Number(order.total);
+        } else if (order.status === "pending" || order.status === "confirmed" || order.status === "dispatched") {
+            accountOpen += 1;
+        }
+    }
+    const accountRecent = accountOrders.slice(0, 6);
+    const accountStaff = accountProfile && accountProfile.role === "admin";
+</norsa:script>
+
+<SiteHeader />
+
+<main class="mx-auto w-full max-w-6xl flex-1 px-5 py-10">
+    <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-stone-500">Your account</p>
+            <h1 class="mt-2 text-3xl font-semibold tracking-tight">Salaam, {norsa.user.name}</h1>
+            <p class="mt-2 text-sm text-stone-600">Signed in as {accountEmail}. Every order is paid in cash when the rider arrives.</p>
+        </div>
+        <div class="flex items-center gap-2">
+            {#if accountStaff}
+            <a href="/admin" class="rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-800 hover:border-stone-400">Staff panel</a>
+            {/if}
+            <a href="/products" class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800">Shop the shelf</a>
+        </div>
+    </div>
+
+    <div class="mt-8 grid gap-4 sm:grid-cols-3">
+        <div class="rounded-xl border border-stone-200 bg-white p-5">
+            <p class="text-xs font-medium uppercase tracking-wider text-stone-500">On the way</p>
+            <p class="mt-2 text-3xl font-semibold tracking-tight">{accountOpen}</p>
+            <p class="mt-1 text-xs text-stone-500">Awaiting, confirmed or with the courier</p>
+        </div>
+        <div class="rounded-xl border border-stone-200 bg-white p-5">
+            <p class="text-xs font-medium uppercase tracking-wider text-stone-500">Delivered</p>
+            <p class="mt-2 text-3xl font-semibold tracking-tight">{accountDone}</p>
+            <p class="mt-1 text-xs text-stone-500">Paid in cash at the door</p>
+        </div>
+        <div class="rounded-xl border border-stone-200 bg-white p-5">
+            <p class="text-xs font-medium uppercase tracking-wider text-stone-500">Spent on delivery</p>
+            <p class="mt-2 text-3xl font-semibold tracking-tight">{taka(accountPaid)}</p>
+            <p class="mt-1 text-xs text-stone-500">Across delivered orders</p>
+        </div>
+    </div>
+
+    <div class="mt-8 grid gap-8 lg:grid-cols-[1.5fr_0.5fr]">
+        <section>
+            <div class="flex items-end justify-between">
+                <h2 class="text-lg font-semibold tracking-tight">Your orders</h2>
+                <span class="text-xs text-stone-500">{accountOrders.length} in total</span>
+            </div>
+
+            {#if accountOrders.length === 0}
+            <div class="mt-4 rounded-xl border border-dashed border-stone-300 bg-white px-6 py-12 text-center">
+                <p class="text-base font-medium">No orders yet.</p>
+                <p class="mt-2 text-sm text-stone-600">Sneakers, frames and denim are one tap away.</p>
+                <a href="/products" class="mt-5 inline-block rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800">Start shopping</a>
+            </div>
+            {:else}
+            <div class="mt-4 overflow-hidden rounded-xl border border-stone-200 bg-white">
+                <div class="hidden gap-3 border-b border-stone-200 bg-stone-50 px-5 py-3 text-xs uppercase tracking-wider text-stone-500 sm:grid sm:grid-cols-12">
+    <span class="sm:col-span-4">Order</span>
+    <span class="sm:col-span-3">Placed</span>
+    <span class="sm:col-span-3">Status</span>
+    <span class="text-right sm:col-span-2">Cash</span>
+</div>
+<div class="divide-y divide-stone-100">
+    {#each accountRecent as order}
+    <div class="border-b border-stone-100 flex flex-wrap items-center gap-3 px-5 py-3 sm:grid sm:grid-cols-12">
+        <div class="w-full sm:col-span-4">
+            <a href="/orders/{order.code}" class="font-medium text-stone-900 hover:text-emerald-800">{order.code}</a>
+            {#if order.trackingCode !== ""}
+            <span class="block text-xs text-stone-500">Tracking {order.trackingCode}</span>
+            {/if}
+        </div>
+        <div class="text-xs text-stone-600 sm:col-span-3">{whenText(order.createdAt)}</div>
+        <div class="sm:col-span-3">
+            <span class="inline-block rounded-full border px-2.5 py-1 text-xs font-medium {statusTone(order.status)}">{statusText(order.status)}</span>
+        </div>
+        <div class="text-sm font-medium sm:col-span-2 sm:text-right">{taka(order.total)}</div>
+        <a href="/orders/{order.code}" class="text-xs font-medium text-emerald-800 hover:underline sm:col-span-12 sm:text-right">Track</a>
+    </div>
+    {/each}
+</div>
+            </div>
+            {/if}
+        </section>
+
+        <aside class="space-y-4">
+            <div class="rounded-xl border border-stone-200 bg-white p-5">
+                <h2 class="text-sm font-semibold uppercase tracking-wider text-stone-500">Profile</h2>
+                <dl class="mt-3 space-y-2 text-sm">
+                    <div><dt class="text-xs text-stone-500">Name</dt><dd class="font-medium">{accountProfile ? accountProfile.name : norsa.user.name}</dd></div>
+                    <div><dt class="text-xs text-stone-500">Email</dt><dd class="font-medium break-all">{accountEmail}</dd></div>
+                    <div><dt class="text-xs text-stone-500">Phone</dt><dd class="font-medium">{accountProfile && accountProfile.phone !== '' ? accountProfile.phone : 'Not saved yet'}</dd></div>
+                </dl>
+                <p class="mt-3 text-xs leading-5 text-stone-500">We use the phone number you type at checkout to confirm each order.</p>
+                <form method="POST" action="/_norsa/auth/signout" class="mt-4">
+                    <input type="hidden" name="_csrf" value="" />
+                    <button type="submit" class="w-full rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50">Sign out</button>
+                </form>
+            </div>
+
+            <div class="rounded-xl border border-stone-200 bg-stone-100/60 p-5">
+                <p class="text-sm font-semibold text-stone-900">Lost your password?</p>
+                <p class="mt-2 text-xs leading-5 text-stone-600">Recovery is handled by a person, not a reset email. Send a request and we call you back.</p>
+                <a href="/forgot-password" class="mt-3 inline-block text-xs font-medium text-emerald-800 hover:underline">Request recovery</a>
+            </div>
+        </aside>
+    </div>
+</main>

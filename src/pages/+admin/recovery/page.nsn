@@ -1,0 +1,90 @@
+<norsa:head>
+    <title>Azmayn staff — password recovery</title>
+</norsa:head>
+
+<norsa:script>
+    let recoveryRows = query("SELECT id, email, phone, note, status, createdAt, resolvedAt FROM azmayn_recovery ORDER BY id DESC").rows;
+    let recoveryMessage = "";
+    let recoveryError = "";
+
+    fn recoveryLoad() {
+        recoveryRows = query("SELECT id, email, phone, note, status, createdAt, resolvedAt FROM azmayn_recovery ORDER BY id DESC").rows;
+    }
+
+    fn recoveryDismiss(id) {
+        recoveryMessage = "";
+        recoveryError = "";
+        query("UPDATE azmayn_recovery SET status = 'dismissed', resolvedAt = $1 WHERE id = $2", [new Date().toISOString(), id]);
+        recoveryLoad();
+        recoveryMessage = "Request dismissed. Nothing was changed on the account.";
+    }
+
+    fn recoveryClear(id, email) {
+        recoveryMessage = "";
+        recoveryError = "";
+        const account = query("SELECT id FROM norsa_users WHERE username = $1", [email]).rows;
+        query("DELETE FROM norsa_sessions WHERE user_id IN (SELECT id FROM norsa_users WHERE username = $1)", [email]);
+        if (account.length > 0) {
+            query("DELETE FROM norsa_users WHERE username = $1", [email]);
+        }
+        query("UPDATE azmayn_recovery SET status = 'cleared', resolvedAt = $1 WHERE id = $2", [new Date().toISOString(), id]);
+        recoveryLoad();
+        if (account.length > 0) {
+            recoveryMessage = "Account cleared for " + email + ". Call the customer and ask them to sign up again with the same email; orders stay in their history.";
+        } else {
+            recoveryMessage = "There was no account for " + email + ". Ask the customer to sign up with that email.";
+        }
+    }
+</norsa:script>
+
+<StaffOnly>
+<section class="px-5 py-8 sm:px-8">
+    <p class="text-xs font-semibold uppercase tracking-wider text-stone-500">Manual recovery</p>
+    <h1 class="mt-1 text-2xl font-semibold tracking-tight">Password recovery queue</h1>
+    <p class="mt-1 max-w-3xl text-sm leading-6 text-stone-600">
+        No reset email is ever sent. Verify the caller by phone first, then clear the old password. The customer signs up
+        again with the same email and every order stays attached to it.
+    </p>
+
+    {#if recoveryMessage !== ""}
+    <p class="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-900">{recoveryMessage}</p>
+    {/if}
+    {#if recoveryError !== ""}
+    <p class="mt-5 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-800">{recoveryError}</p>
+    {/if}
+
+    {#if recoveryRows.length === 0}
+    <div class="mt-6 rounded-xl border border-dashed border-stone-300 bg-white px-6 py-14 text-center">
+        <p class="text-base font-medium">No recovery requests.</p>
+        <p class="mt-2 text-sm text-stone-600">Requests arrive from the “Forgot your password?” page.</p>
+    </div>
+    {:else}
+    <div class="mt-6 space-y-3">
+        {#each recoveryRows as request}
+        <article class="rounded-xl border border-stone-200 bg-white p-5">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <p class="text-sm font-medium text-stone-900">{request.email}</p>
+                    <p class="mt-0.5 text-xs text-stone-600">{request.phone !== '' ? request.phone : 'No phone given'} · asked {whenText(request.createdAt)}</p>
+                    {#if request.note !== ""}
+                    <p class="mt-2 rounded-lg bg-stone-50 px-3 py-2 text-xs text-stone-600">“{request.note}”</p>
+                    {/if}
+                </div>
+                <span class="rounded-full border px-2.5 py-1 text-xs font-medium {request.status === 'open' ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-stone-200 bg-stone-100 text-stone-600'}">{request.status}</span>
+            </div>
+
+            {#if request.status === 'open'}
+            <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-stone-100 pt-4">
+                <button type="button" onclick={() => recoveryClear(request.id, request.email)} class="rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white hover:bg-stone-800">I verified them — clear the account</button>
+                <button type="button" onclick={() => recoveryDismiss(request.id)} class="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50">Dismiss</button>
+                <span class="text-xs text-stone-500">Only clear after the phone call. The customer signs up again with this email.</span>
+            </div>
+            {:else}
+            <p class="mt-4 border-t border-stone-100 pt-3 text-xs text-stone-500">Handled {whenText(request.resolvedAt)}.</p>
+            {/if}
+        </article>
+        {/each}
+    </div>
+    {/if}
+</section>
+</StaffOnly>

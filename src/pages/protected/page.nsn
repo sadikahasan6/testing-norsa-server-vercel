@@ -1,0 +1,9 @@
+<norsa:head>
+    <title>Azmayn — account</title>
+</norsa:head>
+
+<norsa:script>
+    goto("/account");
+</norsa:script>
+
+<p class="p-10 text-sm text-stone-600">Taking you to your account…</p>

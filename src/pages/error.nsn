@@ -1,0 +1,32 @@
+<norsa:head>
+    <title>Azmayn — page not available</title>
+</norsa:head>
+
+<norsa:script>
+    if (page.status === 401) goto("/auth");
+</norsa:script>
+
+<SiteHeader />
+
+<main class="flex flex-1 items-center justify-center px-5 py-20">
+    <div class="max-w-md text-center">
+        {#if page.status === 401 || page.status === 403}
+        <p class="text-xs font-semibold uppercase tracking-wider text-emerald-800">Sign in required</p>
+        <h1 class="mt-3 text-3xl font-semibold tracking-tight">{page.status === 403 ? 'You do not have access to that.' : 'This page belongs to your account.'}</h1>
+        <p class="mt-3 text-sm leading-6 text-stone-600">{page.status === 403 ? 'Sign in with the right account, or go back to the shop.' : 'Sign in and we will take you straight back to what you were doing.'}</p>
+        <a href="/auth" class="mt-6 inline-block rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-800">Sign in</a>
+        {:else}
+        {#if page.status === 404}
+        <p class="text-xs font-semibold uppercase tracking-wider text-stone-500">404</p>
+        <h1 class="mt-3 text-3xl font-semibold tracking-tight">We could not find that page.</h1>
+        <p class="mt-3 text-sm leading-6 text-stone-600">The link may be old, or the product may have left the shelf.</p>
+        <a href="/products" class="mt-6 inline-block rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-800">Back to the shop</a>
+        {:else}
+        <p class="text-xs font-semibold uppercase tracking-wider text-rose-700">Something went wrong</p>
+        <h1 class="mt-3 text-3xl font-semibold tracking-tight">That page could not be loaded.</h1>
+        <p class="mt-3 text-sm leading-6 text-stone-600">{page.error.message}</p>
+        <a href="/" class="mt-6 inline-block rounded-lg border border-stone-300 bg-white px-5 py-2.5 text-sm font-medium text-stone-800 hover:border-stone-400">Go home</a>
+        {/if}
+        {/if}
+    </div>
+</main>

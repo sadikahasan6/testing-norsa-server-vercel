@@ -1,0 +1,343 @@
+<norsa:head>
+    <title>Azmayn staff — products</title>
+</norsa:head>
+
+<norsa:script>
+    let productRows = query("SELECT id, slug, sku, name, category, price, stock, stockBySize, active, sizes, badge, image FROM azmayn_products ORDER BY name").rows;
+    let liveTotals = {};
+    let editStocks = {};
+    let productVisible = [];
+    let productTerm = "";
+    let productMessage = "";
+    let productError = "";
+
+    fn productLoad() {
+        productRows = query("SELECT id, slug, sku, name, category, price, stock, stockBySize, active, sizes, badge, image FROM azmayn_products ORDER BY name").rows;
+        editStocks = {};
+        liveTotals = {};
+        productFilter();
+    }
+
+    fn productFilter() {
+        const field = document.getElementById("product-search");
+        productTerm = field ? field.value : productTerm;
+        const needle = productTerm.trim().toLowerCase();
+        const next = [];
+        for (const product of productRows) {
+            if (needle !== "") {
+                const haystack = (product.name + " " + product.sku + " " + product.category + " " + product.slug).toLowerCase();
+                if (haystack.indexOf(needle) < 0) continue;
+            }
+            next.push(product);
+        }
+        productVisible = next;
+    }
+
+    fn stockInputValue(product, size) {
+        if (editStocks[product.id] && editStocks[product.id][size] != null) return editStocks[product.id][size];
+        return sizeStock(product, size);
+    }
+
+    fn azStockEdit(id, size, sizes) {
+        const field = document.getElementById("stocksize-" + id + "-" + size);
+        const raw = field ? field.value : "";
+        const map = editStocks[id] ? Object.assign({}, editStocks[id]) : {};
+        map[size] = raw;
+        editStocks = Object.assign({}, editStocks, { [id]: map });
+        azStockLive(id, sizes);
+    }
+
+    fn stockTotalInputs(id, sizes) {
+        let total = 0;
+        for (const size of sizeList(sizes)) {
+            const field = document.getElementById("stocksize-" + id + "-" + size);
+            const raw = field ? field.value.trim() : "";
+            const n = Math.floor(Number(raw));
+            if (!isNaN(n) && n >= 0) total += n;
+        }
+        return total;
+    }
+
+    fn azStockLive(id, sizes) {
+        const total = stockTotalInputs(id, sizes);
+        liveTotals = Object.assign({}, liveTotals, { [id]: total });
+    }
+
+    fn productValue(id) {
+        const field = document.getElementById(id);
+        return field ? field.value : "";
+    }
+
+    fn sizeStockText(product) {
+        if (!product || !product.stockBySize) return "";
+        try {
+            const m = JSON.parse(product.stockBySize);
+            return Object.keys(m).map((k) => k + ":" + m[k]).join(", ");
+        } catch (error) {
+            return product.stockBySize;
+        }
+    }
+
+    fn productSlugify(name) {
+        return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    }
+
+    fn productSave(id) {
+        productMessage = "";
+        productError = "";
+        const priceText = productValue("price-" + id).trim();
+        const price = Math.round(Number(priceText) * 100);
+        if (!(price > 0) || isNaN(price)) {
+            productError = "Write a price above zero, in taka.";
+            return;
+        }
+        const product = productRows.find((p) => Number(p.id) === Number(id));
+        const sizes = product ? product.sizes : "";
+        const sizeKeys = sizeList(sizes);
+        const map = {};
+        let finalStock = 0;
+        if (sizeKeys.length > 0) {
+            for (const size of sizeKeys) {
+                const field = document.getElementById("stocksize-" + id + "-" + size);
+                const raw = field ? field.value.trim() : "";
+                const n = Math.floor(Number(raw));
+                if (isNaN(n) || n < 0) {
+                    productError = "Stock for size " + size + " must be zero or more.";
+                    return;
+                }
+                map[size] = n;
+                finalStock += n;
+            }
+        } else {
+            const stockText = productValue("stock-" + id).trim();
+            const stock = Math.floor(Number(stockText));
+            if (isNaN(stock) || stock < 0) {
+                productError = "Stock must be zero or more.";
+                return;
+            }
+            finalStock = stock;
+        }
+        const finalJson = sizeKeys.length > 0 ? JSON.stringify(map) : "";
+        query("UPDATE azmayn_products SET price = $1, stock = $2, stockBySize = $3 WHERE id = $4", [price, finalStock, finalJson, id]);
+        editStocks = {};
+        liveTotals = {};
+        productLoad();
+        productMessage = "Saved. The storefront shows the new price and stock immediately.";
+    }
+
+    fn productToggle(id, next) {
+        productMessage = "";
+        productError = "";
+        query("UPDATE azmayn_products SET active = $1 WHERE id = $2", [next, id]);
+        productLoad();
+        productMessage = next === 1 ? "Back on the shelf." : "Hidden from the storefront.";
+    }
+
+    fn productCreate() {
+        productMessage = "";
+        productError = "";
+        const name = productValue("new-name").trim();
+        const sku = productValue("new-sku").trim().toUpperCase();
+        const category = productValue("new-category").trim();
+        const price = Math.round(Number(productValue("new-price")) * 100);
+        const stock = Math.floor(Number(productValue("new-stock")));
+        const sizeStockInput = productValue("new-stocksize").trim();
+        const sizes = productValue("new-sizes").trim();
+        const badge = productValue("new-badge").trim();
+        const image = productValue("new-image").trim();
+        const description = productValue("new-description").trim();
+
+        if (name.length < 3) {
+            productError = "Give the product a name of at least three characters.";
+            return;
+        }
+        if (!/^AZ-[A-Z]{2}-[0-9]{3}$/.test(sku)) {
+            productError = "The SKU looks like AZ-SH-101: two letters for the shelf, three digits.";
+            return;
+        }
+        const skuTaken = query("SELECT id FROM azmayn_products WHERE sku = $1", [sku]).rows;
+        if (skuTaken.length > 0) {
+            productError = "Another product already carries " + sku + ".";
+            return;
+        }
+        if (category === "") {
+            productError = "Name the shelf it belongs to.";
+            return;
+        }
+        if (!(price > 0) || isNaN(price)) {
+            productError = "Write a price above zero, in taka.";
+            return;
+        }
+        if (isNaN(stock) || stock < 0) {
+            productError = "Stock must be zero or more.";
+            return;
+        }
+        if (sizes === "") {
+            productError = "Add sizes, or write One size for accessories.";
+            return;
+        }
+
+        const base = productSlugify(name);
+        const slug = base === "" ? "item-" + Date.now().toString(36) : base;
+        const clash = query("SELECT id FROM azmayn_products WHERE slug = $1", [slug]).rows;
+        if (clash.length > 0) {
+            productError = "A product already uses /products/" + slug + ". Rename it slightly.";
+            return;
+        }
+
+        const newStockBySize = sizeStockParse(sizeStockInput, sizes);
+        let finalStock = stock;
+        if (newStockBySize !== "") {
+            try {
+                const m = JSON.parse(newStockBySize);
+                finalStock = Object.keys(m).reduce((s, k) => s + (Number(m[k]) || 0), 0);
+            } catch (error) {}
+        }
+        query("INSERT INTO azmayn_products (slug, sku, name, description, price, compareAt, stock, stockBySize, category, sizes, badge, image, featured, active, createdAt) VALUES ($1, $2, $3, $4, $5, 0, $6, $7, $8, $9, $10, $11, 0, 1, $12)", [slug, sku, name, description, price, finalStock, newStockBySize, category, sizes, badge, image, new Date().toISOString()]);
+        productLoad();
+        productMessage = name + " is on the shelf at /products/" + slug + " with SKU " + sku + ".";
+    }
+
+    productFilter();
+</norsa:script>
+
+<StaffOnly>
+<section class="px-5 py-8 sm:px-8">
+    <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-stone-500">Catalogue</p>
+            <h1 class="mt-1 text-2xl font-semibold tracking-tight">{productRows.length} products</h1>
+            <p class="mt-1 text-sm text-stone-600">Prices are in taka. Stock is the number of pairs on the shelf.</p>
+        </div>
+        <label class="relative w-full max-w-xs">
+            <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"><Icon name="search" size="15" /></span>
+            <input id="product-search" type="search" value={productTerm} oninput={productFilter} placeholder="Name, SKU or shelf"
+                class="h-10 w-full rounded-lg border border-stone-300 bg-white pl-9 pr-3 text-sm outline-none focus:border-stone-500" />
+        </label>
+    </div>
+
+    {#if productMessage !== ""}
+    <p class="mt-5 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-900"><span class="mt-0.5"><Icon name="check" size="16" /></span>{productMessage}</p>
+    {/if}
+    {#if productError !== ""}
+    <p class="mt-5 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-800"><span class="mt-0.5"><Icon name="alert" size="16" /></span>{productError}</p>
+    {/if}
+
+    <div class="mt-6 grid gap-6 xl:grid-cols-[1.5fr_0.5fr]">
+        <div class="overflow-hidden rounded-xl border border-stone-200 bg-white">
+            <div class="hidden gap-3 border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-xs uppercase tracking-wider text-stone-500 sm:grid sm:grid-cols-12">
+                <span class="sm:col-span-3">Product</span>
+                <span class="sm:col-span-2">SKU</span>
+                <span class="sm:col-span-2">Price ৳</span>
+                <span class="sm:col-span-3">Stock by size</span>
+                <span class="text-right sm:col-span-2">Actions</span>
+            </div>
+            <div class="divide-y divide-stone-100">
+                {#each productVisible as product}
+                <div class="flex flex-wrap items-center gap-3 px-4 py-3 sm:grid sm:grid-cols-12">
+                    <div class="flex w-full items-center gap-3 sm:col-span-3">
+                        <span class="h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-stone-100">
+                            <img src={"/shop/" + product.image} alt={product.name} class="h-full w-full object-cover" />
+                        </span>
+                        <span class="min-w-0">
+                            <a href={"/products/" + product.slug} class="text-sm font-medium text-stone-900 hover:text-emerald-800">{product.name}</a>
+                            <span class="block text-xs text-stone-500">{product.category} · {product.sizes}</span>
+                            {#if product.active === 0}
+                            <span class="mt-1 inline-block rounded-full bg-stone-200 px-2 py-0.5 text-[11px] font-medium text-stone-700">Hidden</span>
+                            {/if}
+                        </span>
+                    </div>
+                    <div class="font-mono text-xs text-stone-600 sm:col-span-2">{product.sku}</div>
+                    <div class="sm:col-span-2">
+                        <input id={"price-" + product.id} type="number" step="0.01" min="1" value={(Number(product.price) / 100).toFixed(2)}
+                            class="h-9 w-24 rounded-md border border-stone-300 px-2 text-sm outline-none focus:border-stone-500" />
+                    </div>
+                    <div class="sm:col-span-3 space-y-1.5">
+                        {#if sizeList(product.sizes).length > 0}
+                        <div class="flex flex-wrap items-end gap-2">
+                            {#each sizeList(product.sizes) as size}
+                            <label class="flex flex-col items-center gap-0.5">
+                                <span class="text-[10px] font-medium text-stone-500">{size}</span>
+                                <input id={"stocksize-" + product.id + "-" + size} type="number" min="0" value={stockInputValue(product, size)} oninput={() => azStockEdit(product.id, size, product.sizes)}
+                                    class="h-8 w-12 rounded-md border border-stone-300 px-1 text-center text-xs outline-none focus:border-stone-500" />
+                            </label>
+                            {/each}
+                        </div>
+                        <p class="text-[10px] text-stone-400">Total: {liveTotals[product.id] != null ? liveTotals[product.id] : sizeStockTotal(product)}</p>
+                        {:else}
+                        <input id={"stock-" + product.id} type="number" min="0" value={product.stock}
+                            class="h-9 w-16 rounded-md border border-stone-300 px-2 text-sm outline-none focus:border-stone-500" />
+                        {/if}
+                    </div>
+                    <div class="flex justify-end gap-2 sm:col-span-2">
+                        <button type="button" onclick={() => productSave(product.id)} class="rounded-md border border-stone-300 px-3 py-1.5 text-xs font-medium text-stone-800 hover:bg-stone-50">Save</button>
+                        {#if product.active === 1}
+                        <button type="button" onclick={() => productToggle(product.id, 0)} class="rounded-md px-2 py-1.5 text-xs font-medium text-stone-500 hover:text-rose-700">Hide</button>
+                        {:else}
+                        <button type="button" onclick={() => productToggle(product.id, 1)} class="rounded-md px-2 py-1.5 text-xs font-medium text-emerald-800 hover:underline">Show</button>
+                        {/if}
+                    </div>
+                </div>
+                {/each}
+            </div>
+            {#if productVisible.length === 0}
+            <p class="px-4 py-10 text-center text-sm text-stone-600">Nothing matches that search.</p>
+            {/if}
+        </div>
+
+        <aside class="h-fit rounded-xl border border-stone-200 bg-white p-5">
+            <h2 class="text-sm font-semibold">Add a product</h2>
+            <div class="mt-4 space-y-3">
+                <div class="space-y-1">
+                    <label for="new-name" class="text-xs font-medium text-stone-600">Name</label>
+                    <input id="new-name" type="text" placeholder="Wool Trainer" class="h-9 w-full rounded-md border border-stone-300 px-2 text-sm outline-none focus:border-stone-500" />
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="space-y-1">
+                        <label for="new-sku" class="text-xs font-medium text-stone-600">SKU</label>
+                        <input id="new-sku" type="text" placeholder="AZ-SH-121" class="h-9 w-full rounded-md border border-stone-300 px-2 font-mono text-sm outline-none focus:border-stone-500" />
+                    </div>
+                    <div class="space-y-1">
+                        <label for="new-category" class="text-xs font-medium text-stone-600">Shelf</label>
+                        <input id="new-category" type="text" list="new-categories" placeholder="Shoes" class="h-9 w-full rounded-md border border-stone-300 px-2 text-sm outline-none focus:border-stone-500" />
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="space-y-1">
+                        <label for="new-price" class="text-xs font-medium text-stone-600">Price ৳</label>
+                        <input id="new-price" type="number" step="0.01" min="1" placeholder="3250" class="h-9 w-full rounded-md border border-stone-300 px-2 text-sm outline-none focus:border-stone-500" />
+                    </div>
+                    <div class="space-y-1">
+                        <label for="new-stock" class="text-xs font-medium text-stone-600">Stock</label>
+                        <input id="new-stock" type="number" min="0" placeholder="12" class="h-9 w-full rounded-md border border-stone-300 px-2 text-sm outline-none focus:border-stone-500" />
+                    </div>
+                </div>
+                <div class="space-y-1">
+                    <label for="new-sizes" class="text-xs font-medium text-stone-600">Sizes</label>
+                    <input id="new-sizes" type="text" placeholder="39,40,41,42,43" class="h-9 w-full rounded-md border border-stone-300 px-2 text-sm outline-none focus:border-stone-500" />
+                </div>
+                <div class="space-y-1">
+                    <label for="new-stocksize" class="text-xs font-medium text-stone-600">Stock by size (optional)</label>
+                    <input id="new-stocksize" type="text" placeholder="39:4, 40:3, 41:2" class="h-9 w-full rounded-md border border-stone-300 px-2 text-sm outline-none focus:border-stone-500" />
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="space-y-1">
+                        <label for="new-badge" class="text-xs font-medium text-stone-600">Badge</label>
+                        <input id="new-badge" type="text" placeholder="New" class="h-9 w-full rounded-md border border-stone-300 px-2 text-sm outline-none focus:border-stone-500" />
+                    </div>
+                    <div class="space-y-1">
+                        <label for="new-image" class="text-xs font-medium text-stone-600">Photo file</label>
+                        <input id="new-image" type="text" placeholder="runner-low-top.jpg" class="h-9 w-full rounded-md border border-stone-300 px-2 text-sm outline-none focus:border-stone-500" />
+                    </div>
+                </div>
+                <div class="space-y-1">
+                    <label for="new-description" class="text-xs font-medium text-stone-600">Short description</label>
+                    <textarea id="new-description" rows="3" class="w-full rounded-md border border-stone-300 px-2 py-1.5 text-sm outline-none focus:border-stone-500"></textarea>
+                </div>
+                <button type="button" onclick={productCreate} class="w-full rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white hover:bg-stone-800">Add to the shelf</button>
+                <p class="text-xs leading-5 text-stone-500">Photos live in <code class="rounded bg-stone-100 px-1">public/products/</code>. The address becomes /products/&lt;name-with-dashes&gt;.</p>
+            </div>
+        </aside>
+    </div>
+</section>
+</StaffOnly>

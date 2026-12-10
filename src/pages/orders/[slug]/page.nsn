@@ -1,0 +1,271 @@
+<!--
+  Norsa resolves a dynamic route from literal folders only
+  (`src/pages/orders/[slug]/page.nsn` -> `/orders/<code>`), and it never looks
+  inside a `+` folder, so the order page cannot live under `+account` or
+  `+admin`. One page serves both: the owner sees the tracking view, staff also
+  get the status and courier controls.
+-->
+<norsa:head>
+    <title>Azmayn — order</title>
+</norsa:head>
+
+<norsa:script>
+    const AZ_BRIDGE = "http://127.0.0.1:4999";
+
+    const orderViewer = norsa.signedIn && norsa.user ? norsa.user : null;
+    const orderViewerEmail = orderViewer ? orderViewer.username : "";
+
+    let orderIsStaff = false;
+    if (orderViewer) {
+        const viewerProfile = query("SELECT role FROM azmayn_profiles WHERE email = $1", [orderViewerEmail]).rows;
+        orderIsStaff = viewerProfile.length > 0 && viewerProfile[0].role === "admin";
+    }
+
+    // Bindings are flushed whether or not a branch is rendered, so never keep
+    // `orderRecord` as null: every `orderRecord.x` below would throw for a guest.
+    const orderBlank = {
+        code: "", email: "", name: "", phone: "", address: "", city: "", area: "", note: "",
+        itemsTotal: 0, shipping: 0, total: 0, status: "pending",
+        consignmentId: "", trackingCode: "", courierStatus: "", createdAt: "", updatedAt: "",
+    };
+    let orderRows = [];
+    if (orderViewer) {
+        orderRows = query("SELECT code, email, name, phone, address, city, area, note, itemsTotal, shipping, total, status, consignmentId, trackingCode, courierStatus, createdAt, updatedAt FROM azmayn_orders WHERE code = $1", [slug]).rows;
+    }
+    let orderRecord = orderRows.length > 0 ? orderRows[0] : orderBlank;
+    const orderVisible = orderRecord.code !== "" && (orderIsStaff || orderRecord.email === orderViewerEmail);
+
+    let orderItems = [];
+    let orderEvents = [];
+    let orderMessage = "";
+    let orderError = "";
+    let orderBusy = false;
+
+    fn orderLoad() {
+        if (orderRecord.code === "") return;
+        orderItems = query("SELECT name, slug, productId, sku, size, price, qty FROM azmayn_order_items WHERE orderCode = $1 ORDER BY id", [orderRecord.code]).rows;
+        orderEvents = query("SELECT status, note, createdAt FROM azmayn_events WHERE orderCode = $1 ORDER BY id", [orderRecord.code]).rows;
+    }
+
+    fn orderReload() {
+        const fresh = query("SELECT code, email, name, phone, address, city, area, note, itemsTotal, shipping, total, status, consignmentId, trackingCode, courierStatus, createdAt, updatedAt FROM azmayn_orders WHERE code = $1", [slug]).rows;
+        orderRecord = fresh.length > 0 ? fresh[0] : orderBlank;
+        orderLoad();
+    }
+
+    fn orderSetStatus() {
+        orderMessage = "";
+        orderError = "";
+        if (orderRecord.code === "" || !orderIsStaff) return;
+        const field = document.getElementById("order-status");
+        const next = field ? field.value : "";
+        const allowed = ["pending", "confirmed", "dispatched", "delivered", "cancelled", "returned"];
+        if (allowed.indexOf(next) < 0) {
+            orderError = "Pick one of the listed statuses.";
+            return;
+        }
+        if (orderRecord.status === next) {
+            orderMessage = "That is already the status of this order.";
+            return;
+        }
+        if (orderRecord.status === "delivered") {
+            orderError = "A delivered order can only be marked returned.";
+            return;
+        }
+        const now = new Date().toISOString();
+        if (next === "cancelled") {
+            for (const item of orderItems) {
+                const fresh = query("SELECT stock FROM azmayn_products WHERE id = $1", [item.productId]).rows;
+                if (fresh.length === 0) continue;
+                const left = Number(fresh[0].stock) + Number(item.qty);
+                query("UPDATE azmayn_products SET stock = $1 WHERE id = $2", [left, item.productId]);
+            }
+        }
+        query("UPDATE azmayn_orders SET status = $1, updatedAt = $2 WHERE code = $3", [next, now, orderRecord.code]);
+        query("INSERT INTO azmayn_events (orderCode, status, note, createdAt) VALUES ($1, $2, $3, $4)", [orderRecord.code, next, "Status set to " + next + " from the staff panel.", now]);
+        orderReload();
+        orderMessage = "Status moved to " + next + ".";
+    }
+
+    async fn orderCourier(path, done) {
+        orderMessage = "";
+        orderError = "";
+        if (orderRecord.code === "") return;
+        const target = orderRecord.code;
+        orderBusy = true;
+        try {
+            const response = await fetch(AZ_BRIDGE + path, {
+                method: "POST",
+                credentials: "include",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ code: target }),
+            });
+            const data = await response.json();
+            if (!response.ok || !data || !data.ok) {
+                orderError = data && data.error ? data.error : "Steadfast refused the request.";
+            } else {
+                orderReload();
+                orderMessage = done + (data.status ? " Courier: " + data.status + "." : "");
+            }
+        } catch (error) {
+            orderError = "The courier bridge is not running. Start it with `bun courier/bridge.ts`.";
+        }
+        orderBusy = false;
+        azFlush();
+    }
+
+    fn orderShip() {
+        orderCourier("/api/ship", "Consignment booked with Steadfast.");
+    }
+
+    fn orderTrack() {
+        orderCourier("/api/track", "Tracking refreshed from Steadfast.");
+    }
+
+    orderLoad();
+</norsa:script>
+
+<SiteHeader />
+
+<main class="mx-auto w-full max-w-5xl flex-1 px-5 py-10">
+    {#if orderViewer === null}
+    <div class="mx-auto max-w-md rounded-xl border border-dashed border-stone-300 bg-white px-6 py-14 text-center">
+        <p class="text-lg font-medium">Sign in to see this order.</p>
+        <p class="mt-2 text-sm text-stone-600">Tracking is only shown to the account that placed the order.</p>
+        <a href="/auth" class="mt-5 inline-block rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800">Sign in</a>
+    </div>
+    {:else}
+    {#if !orderVisible}
+    <div class="mx-auto max-w-md rounded-xl border border-dashed border-stone-300 bg-white px-6 py-14 text-center">
+        <p class="text-lg font-medium">That order is not on your account.</p>
+        <p class="mt-2 text-sm text-stone-600">Check the code, or look through your order list.</p>
+        <a href="/account" class="mt-5 inline-block rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800">Your orders</a>
+    </div>
+    {:else}
+    <a href="{orderIsStaff ? '/admin/orders' : '/account'}" class="text-sm font-medium text-stone-500 hover:text-emerald-800">{orderIsStaff ? '← All orders' : '← Back to your orders'}</a>
+
+    <div class="mt-5 flex flex-wrap items-start justify-between gap-4">
+        <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-stone-500">Order</p>
+            <h1 class="mt-1 text-2xl font-semibold tracking-tight">{orderRecord.code}</h1>
+            <p class="mt-1 text-sm text-stone-600">Placed {whenText(orderRecord.createdAt)} · cash on delivery</p>
+        </div>
+        <div class="text-right">
+            <span class="inline-block rounded-full border px-3 py-1 text-sm font-medium {statusTone(orderRecord.status)}">{statusText(orderRecord.status)}</span>
+            <p class="mt-2 text-sm text-stone-600">Collect <span class="font-semibold text-stone-900">{taka(orderRecord.total)}</span></p>
+        </div>
+    </div>
+
+    {#if orderMessage !== ""}
+    <p class="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-900">{orderMessage}</p>
+    {/if}
+    {#if orderError !== ""}
+    <p class="mt-5 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-800">{orderError}</p>
+    {/if}
+
+    <div class="mt-6 grid gap-6 lg:grid-cols-[1.4fr_0.6fr]">
+        <div class="space-y-6">
+            <section class="rounded-xl border border-stone-200 bg-white p-5">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 class="text-sm font-semibold uppercase tracking-wider text-stone-500">Steadfast tracking</h2>
+                        <p class="mt-1 text-xs text-stone-500">The courier updates this while the parcel moves.</p>
+                    </div>
+                    <button type="button" onclick={orderTrack} class="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-800 hover:border-emerald-600 hover:bg-emerald-50">
+                        {#if orderBusy}Checking…{:else}Refresh tracking{/if}
+                    </button>
+                </div>
+
+                {#if orderRecord.consignmentId === ""}
+                <p class="mt-4 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-sm text-stone-600">
+                    Not handed to the courier yet. Staff confirm the order by phone and then book the Steadfast consignment.
+                </p>
+                {:else}
+                <dl class="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+                    <div><dt class="text-xs text-stone-500">Consignment</dt><dd class="font-medium">{orderRecord.consignmentId}</dd></div>
+                    <div><dt class="text-xs text-stone-500">Tracking code</dt><dd class="font-medium break-all">{orderRecord.trackingCode}</dd></div>
+                    <div><dt class="text-xs text-stone-500">Courier status</dt><dd class="font-medium">{orderRecord.courierStatus !== '' ? orderRecord.courierStatus : 'No update yet'}</dd></div>
+                </dl>
+                {/if}
+            </section>
+
+            <section class="rounded-xl border border-stone-200 bg-white p-5">
+                <h2 class="text-sm font-semibold uppercase tracking-wider text-stone-500">In this parcel</h2>
+                <ul class="mt-4 divide-y divide-stone-100">
+                    {#each orderItems as item}
+                    <li class="flex items-center justify-between gap-3 py-2.5 text-sm">
+                        <span>
+                            <a href="/products/{item.slug}" class="font-medium text-stone-900 hover:text-emerald-800">{item.name}</a>
+                            <span class="block text-xs text-stone-500">{item.size !== '' ? 'Size ' + item.size + ' · ' : ''}{item.qty} × {taka(item.price)}</span>
+                            <span class="block font-mono text-[11px] tracking-normal text-stone-400">{item.sku}</span>
+                        </span>
+                        <span class="font-medium">{taka(Number(item.price) * Number(item.qty))}</span>
+                    </li>
+                    {/each}
+                </ul>
+                <dl class="mt-4 space-y-2 border-t border-stone-200 pt-4 text-sm">
+                    <div class="flex justify-between"><dt class="text-stone-600">Items</dt><dd>{taka(orderRecord.itemsTotal)}</dd></div>
+                    <div class="flex justify-between"><dt class="text-stone-600">Delivery</dt><dd>{taka(orderRecord.shipping)}</dd></div>
+                    <div class="flex justify-between text-base"><dt class="font-medium">Cash on delivery</dt><dd class="font-semibold">{taka(orderRecord.total)}</dd></div>
+                </dl>
+            </section>
+
+            {#if orderIsStaff}
+            <section class="rounded-xl border border-stone-200 bg-white p-5">
+                <h2 class="text-sm font-semibold uppercase tracking-wider text-stone-500">Staff · move the order</h2>
+                <div class="mt-4 flex flex-wrap items-center gap-2">
+                    <select id="order-status" class="h-10 rounded-lg border border-stone-300 bg-white px-3 text-sm outline-none focus:border-stone-500">
+                        <option value="pending">Awaiting confirmation</option>
+                        <option value="confirmed">Confirmed by phone</option>
+                        <option value="dispatched">Handed to the courier</option>
+                        <option value="delivered">Delivered, cash collected</option>
+                        <option value="cancelled">Cancelled</option>
+                        <option value="returned">Returned</option>
+                    </select>
+                    <button type="button" onclick={orderSetStatus} class="h-10 rounded-lg bg-stone-900 px-4 text-sm font-medium text-white hover:bg-stone-800">Update status</button>
+                    {#if orderRecord.consignmentId === ""}
+                    <button type="button" onclick={orderShip} class="h-10 rounded-lg bg-emerald-700 px-4 text-sm font-medium text-white hover:bg-emerald-800">Ship with Steadfast</button>
+                    {/if}
+                </div>
+                <p class="mt-2 text-xs leading-5 text-stone-500">Cancelling puts every unit back on the shelf. A delivered order can only be marked returned.</p>
+            </section>
+            {/if}
+
+            <section class="rounded-xl border border-stone-200 bg-white p-5">
+                <h2 class="text-sm font-semibold uppercase tracking-wider text-stone-500">Timeline</h2>
+                <ol class="mt-3 space-y-3">
+                    {#each orderEvents as event}
+                    <li class="border-l-2 border-emerald-200 pl-3">
+                        <p class="text-xs font-medium text-stone-900">{statusText(event.status)}</p>
+                        <p class="text-xs text-stone-600">{event.note}</p>
+                        <p class="text-[11px] text-stone-400">{whenText(event.createdAt)}</p>
+                    </li>
+                    {/each}
+                </ol>
+            </section>
+        </div>
+
+        <aside class="space-y-4">
+            <div class="rounded-xl border border-stone-200 bg-white p-5 text-sm">
+                <h2 class="text-sm font-semibold uppercase tracking-wider text-stone-500">Delivering to</h2>
+                <p class="mt-3 font-medium">{orderRecord.name}</p>
+                <p class="mt-1 text-stone-600">{orderRecord.address}</p>
+                <p class="mt-1 text-stone-600">{orderRecord.area !== '' ? orderRecord.area + ', ' : ''}{orderRecord.city}</p>
+                <p class="mt-2 text-stone-600">{orderRecord.phone}</p>
+                <p class="mt-1 break-all text-stone-600">{orderRecord.email}</p>
+                {#if orderRecord.note !== ""}
+                <p class="mt-3 rounded-lg bg-stone-50 px-3 py-2 text-xs text-stone-600">“{orderRecord.note}”</p>
+                {/if}
+            </div>
+
+            {#if orderIsStaff}
+            <div class="rounded-xl border border-stone-200 bg-stone-100/60 p-5 text-xs leading-5 text-stone-600">
+                <p class="font-semibold text-stone-900">Staff view</p>
+                <p class="mt-1">Call the customer, then confirm the order. Book the consignment once it is confirmed; the cash amount, phone and address go to Steadfast from here.</p>
+            </div>
+            {/if}
+        </aside>
+    </div>
+    {/if}
+    {/if}
+</main>

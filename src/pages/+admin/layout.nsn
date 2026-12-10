@@ -1,0 +1,21 @@
+<div class="flex min-h-screen flex-col bg-stone-100 lg:flex-row">
+    <aside class="border-b border-stone-200 bg-white lg:w-64 lg:border-b-0 lg:border-r">
+        <div class="flex items-center gap-2 px-5 py-5">
+            <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-stone-900 text-sm font-semibold text-white">A</span>
+            <span class="text-sm font-semibold tracking-tight">Azmayn staff</span>
+        </div>
+        <nav class="flex flex-wrap gap-1 px-3 pb-4 text-sm lg:flex-col">
+            <a href="/admin" class="rounded-lg px-3 py-2 font-medium text-stone-700 hover:bg-stone-100">Overview</a>
+            <a href="/admin/orders" class="rounded-lg px-3 py-2 font-medium text-stone-700 hover:bg-stone-100">Orders</a>
+            <a href="/admin/products" class="rounded-lg px-3 py-2 font-medium text-stone-700 hover:bg-stone-100">Products</a>
+            <a href="/admin/customers" class="rounded-lg px-3 py-2 font-medium text-stone-700 hover:bg-stone-100">Customers</a>
+            <a href="/admin/recovery" class="rounded-lg px-3 py-2 font-medium text-stone-700 hover:bg-stone-100">Password recovery</a>
+            <a href="/account" class="mt-2 rounded-lg px-3 py-2 text-stone-500 hover:bg-stone-100">Your account</a>
+            <a href="/" class="rounded-lg px-3 py-2 text-stone-500 hover:bg-stone-100">← Back to the shop</a>
+        </nav>
+    </aside>
+
+    <div class="flex-1">
+        <slot />
+    </div>
+</div>

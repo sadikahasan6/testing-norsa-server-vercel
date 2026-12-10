@@ -1,0 +1,21 @@
+<norsa:script>
+    type eyebrow = default("");
+    type title = default("");
+    type href = default("");
+    type action = default("See all");
+</norsa:script>
+
+<div class="flex flex-wrap items-end justify-between gap-3">
+    <div>
+        {#if eyebrow !== ""}
+        <p class="text-xs font-semibold uppercase tracking-wider text-emerald-800">{eyebrow}</p>
+        {/if}
+        <h2 class="mt-1 font-serif text-2xl font-semibold tracking-tight">{title}</h2>
+    </div>
+    {#if href !== ""}
+    <a href={href} class="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-800 hover:underline">
+        {action}
+        <IconArrowRight size="15" />
+    </a>
+    {/if}
+</div>

@@ -1,0 +1,248 @@
+<!--
+  SiteHeader — logo, category nav, search, account and the live bag drawer.
+  The drawer listens for `azmayn:cart`, so a quick add from any card updates it.
+-->
+<norsa:script>
+    let azHeaderQty = 0;
+    let azBagOpen = false;
+    let azBagLines = [];
+    let azBagSubtotal = 0;
+    let azBagProgress = 0;
+    let azBagFree = 0;
+    let azBagBusy = false;
+
+    fn azBagRead() {
+        let total = 0;
+        try {
+            const raw = localStorage.getItem("azmayn_cart");
+            const parsed = raw ? JSON.parse(raw) : [];
+            if (Array.isArray(parsed)) {
+                for (const item of parsed) total += Number(item.qty) || 0;
+            }
+        } catch (error) {}
+        azHeaderQty = total;
+    }
+
+    fn azBagHydrate() {
+        azBagRead();
+        if (!azBagOpen) return;
+        azBagBusy = true;
+        const items = cartRead();
+        const rows = [];
+        let subtotal = 0;
+        for (const entry of items) {
+            const found = query("SELECT id, slug, name, price, stock, stockBySize, sizes, image FROM azmayn_products WHERE id = $1 AND active = 1", [entry.id]).rows;
+            if (found.length === 0) continue;
+            const product = found[0];
+            const qty = Math.min(entry.qty, sizeStock(product, entry.size));
+            if (qty <= 0) continue;
+            rows.push({
+                id: Number(product.id),
+                slug: product.slug,
+                name: product.name,
+                price: Number(product.price),
+                image: product.image,
+                qty: qty,
+                size: entry.size,
+            });
+            subtotal += Number(product.price) * qty;
+        }
+        azBagLines = rows;
+        azBagSubtotal = subtotal;
+        azBagFree = Math.max(0, 300000 - subtotal);
+        azBagProgress = Math.min(100, Math.round((subtotal / 300000) * 100));
+        azBagBusy = false;
+    }
+
+    fn azBagToggle() {
+        azBagOpen = !azBagOpen;
+        try { document.body.classList.toggle("overflow-hidden", azBagOpen); } catch (error) {}
+        azBagHydrate();
+    }
+
+    fn azBagClose() {
+        azBagOpen = false;
+        try { document.body.classList.remove("overflow-hidden"); } catch (error) {}
+    }
+
+    fn azBagStep(id, size, delta) {
+        for (const line of azBagLines) {
+            if (line.id === id && line.size === size) {
+                cartSet(id, size, line.qty + delta);
+            }
+        }
+        azBagHydrate();
+    }
+
+    fn azBagDrop(id, size) {
+        cartRemove(id, size);
+        azBagHydrate();
+    }
+
+    // `norsa.user` is null for a guest, so read it once here instead of
+    // letting a binding reach into the null during the first flush.
+    let azViewerName = "";
+    let azViewerStaff = false;
+    if (norsa.signedIn && norsa.user) {
+        azViewerName = norsa.user.name;
+        azViewerStaff = norsa.user.username === "admin@azmayn.shop";
+    }
+
+    onMount(() => {
+        azBagRead();
+        try {
+            window.addEventListener("azmayn:cart", azBagHydrate);
+        } catch (error) {}
+        // Reflect the current search query in the navbar box so a search
+        // visibly applies after navigation.
+        try {
+            const field = document.querySelector('header form input[name="q"]');
+            if (field && page && page.query && page.query.q) field.value = page.query.q;
+        } catch (error) {}
+    });
+</norsa:script>
+
+<div class="border-b border-stone-200 bg-stone-900 text-stone-100">
+    <div class="mx-auto flex max-w-6xl items-center justify-center gap-2 px-5 py-2 text-xs">
+        <Icon name="truck" size="15" />
+        <span>Free delivery over ৳3,000 · cash on delivery everywhere in Bangladesh</span>
+    </div>
+</div>
+
+<header class="az-header sticky top-0 z-30 border-b border-stone-200 bg-stone-50/95 backdrop-blur">
+    <div class="mx-auto flex max-w-6xl items-center gap-3 px-5 py-3.5">
+        <a href="/" class="flex items-center gap-2">
+            <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-stone-900 text-white"><Icon name="sparkles" size="18" /></span>
+            <span class="font-serif text-xl font-semibold tracking-tight">Azmayn</span>
+        </a>
+
+        <nav class="ml-5 hidden items-center gap-5 text-sm text-stone-600 lg:flex">
+            <a href="/products?c=Shoes" class="hover:text-emerald-800">Shoes</a>
+            <a href="/products?c=Eyewear" class="hover:text-emerald-800">Eyewear</a>
+            <a href="/products?c=Bags" class="hover:text-emerald-800">Bags</a>
+            <a href="/products?c=Denim" class="hover:text-emerald-800">Denim</a>
+            <a href="/products?c=Accessories" class="hover:text-emerald-800">Accessories</a>
+            <a href="/products" class="font-medium text-stone-900 hover:text-emerald-800">Sale</a>
+        </nav>
+
+        <form method="GET" action="/products" class="ml-auto hidden w-full max-w-xs items-center gap-2 sm:flex">
+            <label class="relative flex-1">
+                <button type="submit" class="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-emerald-700" aria-label="Search"><Icon name="search" size="16" /></button>
+                <input type="search" name="q" placeholder="Search shoes, frames, denim…"
+                    class="h-9 w-full rounded-full border border-stone-300 bg-white pl-9 pr-3 text-sm outline-none focus:border-emerald-600" />
+            </label>
+        </form>
+
+        <div class="ml-auto flex items-center gap-2 sm:ml-2">
+            {#if norsa.signedIn}
+            <a href="/account" class="flex h-9 w-9 items-center justify-center rounded-full border border-stone-300 text-stone-700 hover:border-stone-400 hover:bg-white" aria-label="Your account"><Icon name="user" size="18" /></a>
+            {#if azViewerStaff}
+            <a href="/admin" class="hidden rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-white sm:block">Staff</a>
+            {/if}
+            {:else}
+            <a href="/auth" class="hidden rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-white sm:block">Sign in</a>
+            {/if}
+
+            <button type="button" onclick={azBagToggle} class="relative flex h-9 items-center gap-1.5 rounded-lg bg-stone-900 px-3 text-sm font-medium text-white hover:bg-stone-800" aria-label="Open your bag">
+                <Icon name="bag" size="17" />
+                <span class="hidden sm:block">Bag</span>
+                {#if azHeaderQty > 0}
+                <span class="ml-0.5 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[11px] font-semibold">{azHeaderQty}</span>
+                {/if}
+            </button>
+        </div>
+    </div>
+
+    <div class="mx-auto max-w-6xl px-5 pb-2.5 sm:hidden">
+        <form method="GET" action="/products" class="flex gap-2">
+            <label class="relative flex-1">
+                <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"><Icon name="search" size="16" /></span>
+                <input type="search" name="q" placeholder="Search shoes, frames, denim…"
+                    class="h-9 w-full rounded-full border border-stone-300 bg-white pl-9 pr-3 text-sm outline-none focus:border-emerald-600" />
+            </label>
+            <button type="submit" class="h-9 rounded-full bg-emerald-700 px-4 text-sm font-medium text-white hover:bg-emerald-800">Search</button>
+        </form>
+    </div>
+
+    <div class="mx-auto flex max-w-6xl items-center gap-4 overflow-x-auto px-5 pb-2.5 text-xs text-stone-600 lg:hidden">
+        <a href="/products?c=Shoes" class="whitespace-nowrap rounded-full border border-stone-200 bg-white px-3 py-1 hover:border-emerald-700">Shoes</a>
+        <a href="/products?c=Eyewear" class="whitespace-nowrap rounded-full border border-stone-200 bg-white px-3 py-1 hover:border-emerald-700">Eyewear</a>
+        <a href="/products?c=Bags" class="whitespace-nowrap rounded-full border border-stone-200 bg-white px-3 py-1 hover:border-emerald-700">Bags</a>
+        <a href="/products?c=Denim" class="whitespace-nowrap rounded-full border border-stone-200 bg-white px-3 py-1 hover:border-emerald-700">Denim</a>
+        <a href="/products?c=Accessories" class="whitespace-nowrap rounded-full border border-stone-200 bg-white px-3 py-1 hover:border-emerald-700">Accessories</a>
+        <a href="/products" class="whitespace-nowrap rounded-full border border-stone-200 bg-white px-3 py-1 hover:border-emerald-700">Sale</a>
+    </div>
+</header>
+
+{#if azBagOpen}
+<div class="fixed inset-0 z-40 bg-stone-900/40" onclick={azBagClose}></div>
+<aside class="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col bg-white shadow-2xl">
+    <div class="flex items-center justify-between border-b border-stone-200 px-5 py-4">
+        <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-stone-500">Your bag</p>
+            <p class="mt-0.5 text-sm text-stone-600">{azHeaderQty} item{#if azHeaderQty !== 1}s{/if} · cash on delivery</p>
+        </div>
+        <button type="button" onclick={azBagClose} class="flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 text-stone-600 hover:bg-stone-50" aria-label="Close your bag"><Icon name="close" size="18" /></button>
+    </div>
+
+    <div class="border-b border-stone-100 bg-stone-50 px-5 py-3 text-xs text-stone-600">
+        {#if azBagFree > 0}
+        <p>Add {taka(azBagFree)} more for free delivery.</p>
+        {:else}
+        <p class="font-medium text-emerald-800">Free delivery unlocked.</p>
+        {/if}
+        <div class="mt-2 h-1.5 w-full rounded-full bg-stone-200">
+            <div class="h-1.5 rounded-full bg-emerald-600" style={"width:" + azBagProgress + "%"}></div>
+        </div>
+    </div>
+
+    <div class="flex-1 overflow-y-auto">
+        {#if azBagLines.length === 0}
+        <div class="flex h-full flex-col items-center justify-center px-8 text-center">
+            <span class="flex h-12 w-12 items-center justify-center rounded-full bg-stone-100 text-stone-500"><Icon name="bag" size="22" /></span>
+            <p class="mt-4 text-base font-medium">Your bag is empty.</p>
+            <p class="mt-1.5 text-sm text-stone-600">Start with the new season sneakers or a pair of frames.</p>
+            <button type="button" onclick={azBagClose} class="mt-5 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800">Continue shopping</button>
+        </div>
+        {:else}
+        <ul>
+            {#each azBagLines as line}
+            <li class="flex gap-3 border-b border-stone-100 px-5 py-4">
+                <a href={"/products/" + line.slug} class="h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-stone-100">
+                    <img src={"/shop/" + line.image} alt={line.name} class="h-full w-full object-cover" />
+                </a>
+                <div class="min-w-0 flex-1">
+                    <a href={"/products/" + line.slug} class="text-sm font-medium text-stone-900 hover:text-emerald-800">{line.name}</a>
+                    <p class="mt-0.5 text-xs text-stone-500">{line.size !== "" ? "Size " + line.size + " · " : ""}{taka(line.price)}</p>
+                    <div class="mt-2 flex items-center gap-2">
+                        <button type="button" onclick={() => azBagStep(line.id, line.size, -1)} class="flex h-7 w-7 items-center justify-center rounded-md border border-stone-300 text-stone-700 hover:bg-stone-50"><Icon name="minus" size="14" /></button>
+                        <span class="w-6 text-center text-sm font-medium">{line.qty}</span>
+                        <button type="button" onclick={() => azBagStep(line.id, line.size, 1)} class="flex h-7 w-7 items-center justify-center rounded-md border border-stone-300 text-stone-700 hover:bg-stone-50"><Icon name="plus" size="14" /></button>
+                        <button type="button" onclick={() => azBagDrop(line.id, line.size)} class="ml-1 text-stone-400 hover:text-rose-700" aria-label="Remove"><Icon name="trash" size="15" /></button>
+                    </div>
+                </div>
+                <div class="text-right text-sm font-semibold">{taka(line.price * line.qty)}</div>
+            </li>
+            {/each}
+        </ul>
+        {/if}
+    </div>
+
+    {#if azBagLines.length > 0}
+    <div class="border-t border-stone-200 px-5 py-4">
+        <div class="flex items-center justify-between text-sm">
+            <span class="text-stone-600">Subtotal</span>
+            <span class="font-semibold">{taka(azBagSubtotal)}</span>
+        </div>
+        <p class="mt-1 text-xs text-stone-500">Delivery from ৳70 is added at checkout.</p>
+        <div class="mt-3 grid gap-2">
+            <a href="/checkout" class="flex items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-800">
+                Checkout · cash on delivery
+                <IconArrowRight size="16" />
+            </a>
+            <a href="/cart" class="rounded-lg border border-stone-300 px-4 py-2 text-center text-sm font-medium text-stone-800 hover:bg-stone-50">Open the full bag</a>
+        </div>
+    </div>
+    {/if}
+</aside>
+{/if}

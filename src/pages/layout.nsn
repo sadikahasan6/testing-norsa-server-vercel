@@ -1,0 +1,385 @@
+<!--
+  Azmayn — root layout.
+
+  Every Norsa page script runs in the browser, so this layout does the
+  project's one-time setup (schema + fashion catalogue seed) and holds the
+  helpers every page shares: money/date formatting, the localStorage bag
+  (product + size), and the flash notice shown after a redirect.
+-->
+
+<norsa:script>
+    // ── schema ───────────────────────────────────────────────────────────
+    query("CREATE TABLE IF NOT EXISTS azmayn_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    query("CREATE TABLE IF NOT EXISTS azmayn_profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', role TEXT NOT NULL DEFAULT 'customer', createdAt TEXT NOT NULL)");
+    query("CREATE TABLE IF NOT EXISTS azmayn_products (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL UNIQUE, sku TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', price INTEGER NOT NULL, compareAt INTEGER NOT NULL DEFAULT 0, stock INTEGER NOT NULL DEFAULT 0, stockBySize TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '', badge TEXT NOT NULL DEFAULT '', image TEXT NOT NULL DEFAULT '', featured INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, createdAt TEXT NOT NULL)");
+    query("CREATE TABLE IF NOT EXISTS azmayn_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, email TEXT NOT NULL, name TEXT NOT NULL, phone TEXT NOT NULL, address TEXT NOT NULL, city TEXT NOT NULL, area TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', itemsTotal INTEGER NOT NULL, shipping INTEGER NOT NULL, total INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', consignmentId TEXT NOT NULL DEFAULT '', trackingCode TEXT NOT NULL DEFAULT '', courierStatus TEXT NOT NULL DEFAULT '', createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)");
+    query("CREATE TABLE IF NOT EXISTS azmayn_order_items (id INTEGER PRIMARY KEY AUTOINCREMENT, orderCode TEXT NOT NULL, productId INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL, slug TEXT NOT NULL DEFAULT '', sku TEXT NOT NULL DEFAULT '', size TEXT NOT NULL DEFAULT '', price INTEGER NOT NULL, qty INTEGER NOT NULL)");
+    query("CREATE TABLE IF NOT EXISTS azmayn_events (id INTEGER PRIMARY KEY AUTOINCREMENT, orderCode TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', createdAt TEXT NOT NULL)");
+    query("CREATE TABLE IF NOT EXISTS azmayn_recovery (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open', createdAt TEXT NOT NULL, resolvedAt TEXT NOT NULL DEFAULT '')");
+
+    // The one account that may open /admin. Sign up with this email to become
+    // staff; change the constant (and AZMAYN_STAFF_EMAIL for the bridge) to move it.
+    const AZ_STAFF_EMAIL = "admin@azmayn.shop";
+    const azStaffKnown = query("SELECT id FROM azmayn_profiles WHERE email = $1", [AZ_STAFF_EMAIL]).rows;
+    if (azStaffKnown.length === 0) {
+        query("INSERT INTO azmayn_profiles (email, name, phone, role, createdAt) VALUES ($1, 'Store staff', '', 'admin', $2)", [AZ_STAFF_EMAIL, new Date().toISOString()]);
+    }
+
+    // ── catalogue seed ───────────────────────────────────────────────────
+    // The pantry menu from the first build is replaced once, and only once, so
+    // this layout can seed a different catalogue without another migration step.
+    const AZ_CATALOGUE = "fashion-3";
+    const azCatalogue = query("SELECT value FROM azmayn_meta WHERE key = 'catalogue'").rows;
+    if (azCatalogue.length === 0 || azCatalogue[0].value !== AZ_CATALOGUE) {
+        query("DROP TABLE IF EXISTS azmayn_order_items");
+        query("DROP TABLE IF EXISTS azmayn_orders");
+        query("DROP TABLE IF EXISTS azmayn_events");
+        query("DROP TABLE IF EXISTS azmayn_products");
+
+        query("CREATE TABLE azmayn_products (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL UNIQUE, sku TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', price INTEGER NOT NULL, compareAt INTEGER NOT NULL DEFAULT 0, stock INTEGER NOT NULL DEFAULT 0, stockBySize TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '', badge TEXT NOT NULL DEFAULT '', image TEXT NOT NULL DEFAULT '', featured INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, createdAt TEXT NOT NULL)");
+        query("CREATE TABLE azmayn_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, email TEXT NOT NULL, name TEXT NOT NULL, phone TEXT NOT NULL, address TEXT NOT NULL, city TEXT NOT NULL, area TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', itemsTotal INTEGER NOT NULL, shipping INTEGER NOT NULL, total INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', consignmentId TEXT NOT NULL DEFAULT '', trackingCode TEXT NOT NULL DEFAULT '', courierStatus TEXT NOT NULL DEFAULT '', createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)");
+        query("CREATE TABLE azmayn_order_items (id INTEGER PRIMARY KEY AUTOINCREMENT, orderCode TEXT NOT NULL, productId INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL, slug TEXT NOT NULL DEFAULT '', sku TEXT NOT NULL DEFAULT '', size TEXT NOT NULL DEFAULT '', price INTEGER NOT NULL, qty INTEGER NOT NULL)");
+        query("CREATE TABLE azmayn_events (id INTEGER PRIMARY KEY AUTOINCREMENT, orderCode TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', createdAt TEXT NOT NULL)");
+
+        query("INSERT INTO azmayn_products (slug, sku, name, description, price, compareAt, stock, category, sizes, badge, image, featured, active, createdAt) VALUES ('runner-low-top', 'AZ-SH-101', 'Runner Low-Top', 'Cream leather low-tops on a gum sole. Cushioned insole, stitched toe cap, made for long walks through the city.', 325000, 390000, 18, 'Shoes', '39,40,41,42,43', 'New', 'runner-low-top.jpg', 1, 1, '2026-01-01T00:00:00.000Z')");
+        query("INSERT INTO azmayn_products (slug, sku, name, description, price, compareAt, stock, category, sizes, badge, image, featured, active, createdAt) VALUES ('chelsea-boots', 'AZ-SH-112', 'Suede Chelsea Boots', 'Tan suede with elastic side panels and a stacked leather heel. Pull them on and go.', 540000, 0, 12, 'Shoes', '40,41,42,43,44', '', 'chelsea-boots.jpg', 0, 1, '2026-01-01T00:00:00.000Z')");
+        query("INSERT INTO azmayn_products (slug, sku, name, description, price, compareAt, stock, category, sizes, badge, image, featured, active, createdAt) VALUES ('wayfarer-sunglasses', 'AZ-EY-201', 'Wayfarer Sunglasses', 'Black acetate frames with a warm brown lens. A classic shape that suits almost every face.', 185000, 230000, 24, 'Eyewear', 'One size', 'Bestseller', 'wayfarer-sunglasses.jpg', 1, 1, '2026-01-01T00:00:00.000Z')");
+        query("INSERT INTO azmayn_products (slug, sku, name, description, price, compareAt, stock, category, sizes, badge, image, featured, active, createdAt) VALUES ('round-frames', 'AZ-EY-205', 'Round Metal Frames', 'Thin gold wire frames with clear lenses. Light on the nose and quietly retro.', 240000, 0, 15, 'Eyewear', 'One size', '', 'round-frames.jpg', 0, 1, '2026-01-01T00:00:00.000Z')");
+        query("INSERT INTO azmayn_products (slug, sku, name, description, price, compareAt, stock, category, sizes, badge, image, featured, active, createdAt) VALUES ('everyday-tote', 'AZ-BG-301', 'Everyday Leather Tote', 'Structured tan leather, two top handles and a suede-lined inside pocket. Holds a laptop and a water bottle.', 295000, 0, 14, 'Bags', 'One size', 'New', 'everyday-tote.jpg', 1, 1, '2026-01-01T00:00:00.000Z')");
+        query("INSERT INTO azmayn_products (slug, sku, name, description, price, compareAt, stock, category, sizes, badge, image, featured, active, createdAt) VALUES ('money-pouch', 'AZ-BG-311', 'Leather Money Pouch', 'A compact crossbody pouch with a top zip and a thin strap. Cards, cash and a phone, nothing more.', 120000, 0, 30, 'Bags', 'One size', '', 'leather-money-bag.jpg', 0, 1, '2026-01-01T00:00:00.000Z')");
+        query("INSERT INTO azmayn_products (slug, sku, name, description, price, compareAt, stock, category, sizes, badge, image, featured, active, createdAt) VALUES ('straight-jeans', 'AZ-DN-401', 'Straight-Cut Jeans', 'Indigo denim with a straight leg and a mid rise. Heavy enough to hold its shape all day.', 275000, 320000, 20, 'Denim', '30,32,34,36', '', 'straight-jeans.jpg', 1, 1, '2026-01-01T00:00:00.000Z')");
+        query("INSERT INTO azmayn_products (slug, sku, name, description, price, compareAt, stock, category, sizes, badge, image, featured, active, createdAt) VALUES ('denim-jacket', 'AZ-DN-412', 'Denim Trucker Jacket', 'Mid-wash denim with a boxy cut, chest pockets and a button front. Wears in, not out.', 420000, 480000, 9, 'Denim', 'S,M,L,XL', 'Limited', 'denim-jacket.jpg', 0, 1, '2026-01-01T00:00:00.000Z')");
+        query("INSERT INTO azmayn_products (slug, sku, name, description, price, compareAt, stock, category, sizes, badge, image, featured, active, createdAt) VALUES ('canvas-cap', 'AZ-AC-509', 'Canvas Six-Panel Cap', 'Off-white cotton canvas with a plain front and an adjustable back. Soft brim, no logo.', 85000, 0, 40, 'Accessories', 'One size', '', 'canvas-cap.jpg', 0, 1, '2026-01-01T00:00:00.000Z')");
+        query("INSERT INTO azmayn_products (slug, sku, name, description, price, compareAt, stock, category, sizes, badge, image, featured, active, createdAt) VALUES ('leather-belt', 'AZ-AC-501', 'Full-Grain Leather Belt', 'Brown full-grain leather with a solid brass buckle. Cut it once and it keeps its shape.', 110000, 0, 25, 'Accessories', '32,34,36,38', '', 'leather-belt.jpg', 0, 1, '2026-01-01T00:00:00.000Z')");
+
+        if (azCatalogue.length === 0) {
+            query("INSERT INTO azmayn_meta (key, value) VALUES ('catalogue', $1)", [AZ_CATALOGUE]);
+        } else {
+            query("UPDATE azmayn_meta SET value = $1 WHERE key = 'catalogue'", [AZ_CATALOGUE]);
+        }
+    }
+
+    // ── helpers shared by every page ─────────────────────────────────────
+    const AZ_SHIP_DHAKA = 7000;
+    const AZ_SHIP_OUTSIDE = 13000;
+    const AZ_FREE_DELIVERY = 300000;
+
+    fn taka(amount) {
+        const value = Math.round(Number(amount || 0)) / 100;
+        return "৳" + value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    }
+
+    fn whenText(iso) {
+        const date = new Date(iso);
+        if (isNaN(date.getTime())) return "";
+        return date.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    }
+
+    fn statusText(status) {
+        if (status === "pending") return "Awaiting confirmation";
+        if (status === "confirmed") return "Confirmed";
+        if (status === "dispatched") return "On the way";
+        if (status === "delivered") return "Delivered";
+        if (status === "cancelled") return "Cancelled";
+        if (status === "returned") return "Returned";
+        return status;
+    }
+
+    fn statusTone(status) {
+        if (status === "delivered") return "border-emerald-200 bg-emerald-50 text-emerald-800";
+        if (status === "dispatched") return "border-sky-200 bg-sky-50 text-sky-800";
+        if (status === "confirmed") return "border-amber-200 bg-amber-50 text-amber-800";
+        if (status === "cancelled" || status === "returned") return "border-rose-200 bg-rose-50 text-rose-800";
+        return "border-stone-200 bg-stone-100 text-stone-700";
+    }
+
+    fn sizeList(text) {
+        const list = [];
+        if (text) {
+            for (const part of String(text).split(",")) {
+                const size = part.trim();
+                if (size !== "") list.push(size);
+            }
+        }
+        return list;
+    }
+
+    // Per-size stock. `stockBySize` is a JSON object { "39": 4, "40": 2 }.
+    // When it is empty we fall back to splitting the total `stock` evenly
+    // across the listed sizes, so seeded products keep working.
+    fn sizeStockMap(product) {
+        const map = {};
+        if (product && product.stockBySize) {
+            try {
+                const parsed = JSON.parse(product.stockBySize);
+                if (parsed && typeof parsed === "object") {
+                    for (const key of Object.keys(parsed)) map[key] = Number(parsed[key]) || 0;
+                }
+            } catch (error) {}
+        }
+        if (Object.keys(map).length === 0 && product) {
+            const sizes = sizeList(product.sizes);
+            const total = Number(product.stock) || 0;
+            if (sizes.length > 0) {
+                const base = Math.floor(total / sizes.length);
+                let rem = total % sizes.length;
+                for (let i = 0; i < sizes.length; i++) {
+                    map[sizes[i]] = base + (i < rem ? 1 : 0);
+                }
+            }
+        }
+        return map;
+    }
+
+    fn sizeStock(product, size) {
+        if (!product) return 0;
+        if (size === "" || size == null) return Number(product.stock) || 0;
+        // A stored per-size map is authoritative: a size that is not listed
+        // has zero stock, even if the total stock column is larger.
+        if (product.stockBySize) {
+            try {
+                const parsed = JSON.parse(product.stockBySize);
+                if (parsed && typeof parsed === "object" && Object.keys(parsed).length > 0) {
+                    return Number(parsed[size]) || 0;
+                }
+            } catch (error) {}
+        }
+        // Fallback distribution for seeded products without a stored map.
+        const map = sizeStockMap(product);
+        if (Object.prototype.hasOwnProperty.call(map, size)) return Number(map[size]) || 0;
+        return 0;
+    }
+
+    fn sizeStockTotal(product) {
+        if (!product) return 0;
+        const map = sizeStockMap(product);
+        const keys = Object.keys(map);
+        if (keys.length === 0) return Number(product.stock) || 0;
+        let total = 0;
+        for (const k of keys) total += Number(map[k]) || 0;
+        return total;
+    }
+
+    // Parse a friendly "39:4, 40:2" string into a JSON string for storage.
+    fn sizeStockParse(text, sizes) {
+        const map = {};
+        if (text) {
+            for (const part of String(text).split(",")) {
+                const bits = part.split(":");
+                if (bits.length === 2) {
+                    const s = bits[0].trim();
+                    const n = Math.floor(Number(bits[1]));
+                    if (s !== "" && !isNaN(n) && n >= 0) map[s] = n;
+                }
+            }
+        }
+        // If nothing parsed but sizes exist, keep empty so fallback distributes.
+        return Object.keys(map).length > 0 ? JSON.stringify(map) : "";
+    }
+
+    // ── bag (kept in the browser: no account is needed to fill it) ───────
+    fn cartRead() {
+        try {
+            const raw = localStorage.getItem("azmayn_cart");
+            const parsed = raw ? JSON.parse(raw) : [];
+            if (Array.isArray(parsed)) {
+                return parsed
+                    .map((item) => ({ id: Number(item.id), qty: Number(item.qty), size: String(item.size || "") }))
+                    .filter((item) => item.id > 0 && item.qty > 0);
+            }
+        } catch (error) {}
+        return [];
+    }
+
+    fn cartSave(items) {
+        try {
+            localStorage.setItem("azmayn_cart", JSON.stringify(items));
+        } catch (error) {}
+        azCartTotal = items.reduce((sum, item) => sum + item.qty, 0);
+        // The header owns the bag drawer and listens for this event, so a quick
+        // add from any card updates the count without a full reload.
+        try {
+            window.dispatchEvent(new CustomEvent("azmayn:cart"));
+        } catch (error) {}
+    }
+
+    fn cartAdd(id, qty, size) {
+        const items = cartRead();
+        let found = false;
+        for (const item of items) {
+            if (item.id === id && item.size === size) {
+                item.qty = Math.min(99, item.qty + qty);
+                found = true;
+            }
+        }
+        if (!found) items.push({ id: id, qty: qty, size: size });
+        cartSave(items);
+    }
+
+    fn cartSet(id, size, qty) {
+        const items = cartRead();
+        const next = [];
+        for (const item of items) {
+            if (item.id === id && item.size === size && qty > 0) {
+                next.push({ id: item.id, qty: Math.min(99, qty), size: item.size });
+            } else if (!(item.id === id && item.size === size)) {
+                next.push(item);
+            }
+        }
+        cartSave(next);
+    }
+
+    fn cartRemove(id, size) {
+        const items = cartRead();
+        const next = [];
+        for (const item of items) {
+            if (!(item.id === id && item.size === size)) next.push(item);
+        }
+        cartSave(next);
+    }
+
+    fn cartClear() {
+        cartSave([]);
+    }
+
+    // The runtime flushes bindings when an event handler returns, not when an
+    // awaited fetch resolves. Anything written after an `await` needs this.
+    fn azFlush() {
+        try {
+            if (window.Norsa && typeof window.Norsa.flush === "function") window.Norsa.flush();
+        } catch (error) {}
+    }
+
+    fn notice(text) {
+        try {
+            sessionStorage.setItem("azmayn_notice", text);
+        } catch (error) {}
+    }
+
+    let azNotice = "";
+    let azCartTotal = 0;
+
+    fn azDismiss() {
+        azNotice = "";
+    }
+
+    onMount(() => {
+        // Every form carries a hidden `_csrf`; the double-submit token is read
+        // from its cookie and copied in before the browser can submit.
+        try {
+            const match = document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/);
+            if (match) {
+                const token = decodeURIComponent(match[1]);
+                const fields = document.querySelectorAll('input[name="_csrf"]');
+                for (const field of fields) field.value = token;
+            }
+        } catch (error) {}
+
+        const items = cartRead();
+        azCartTotal = items.reduce((sum, item) => sum + item.qty, 0);
+
+        try {
+            const saved = sessionStorage.getItem("azmayn_notice");
+            if (saved) {
+                azNotice = saved;
+                sessionStorage.removeItem("azmayn_notice");
+            }
+        } catch (error) {}
+    });
+
+    // The motion layer: reveal sections as they scroll in, add a shadow to the
+    // sticky header once the page moves, and keep it all off for visitors who
+    // asked their system for less motion. Runs again after a client-side swap.
+    onMount(() => {
+        const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+        if (!window.__azHeaderScroll) {
+            window.__azHeaderScroll = true;
+            const syncHeader = () => {
+                const header = document.querySelector("header.az-header");
+                if (header) header.classList.toggle("is-scrolled", window.scrollY > 8);
+            };
+            syncHeader();
+            window.addEventListener("scroll", syncHeader, { passive: true });
+        } else {
+            const header = document.querySelector("header.az-header");
+            if (header) header.classList.toggle("is-scrolled", window.scrollY > 8);
+        }
+
+        if (reduce || !("IntersectionObserver" in window)) return;
+        document.documentElement.classList.add("az-motion");
+
+        const items = Array.from(document.querySelectorAll("[data-reveal]:not(.az-in)"));
+        items.forEach((el, index) => {
+            el.style.setProperty("--az-delay", Math.min(index * 45, 270) + "ms");
+        });
+        const io = new IntersectionObserver((entries) => {
+            for (const entry of entries) {
+                if (!entry.isIntersecting) continue;
+                entry.target.classList.add("az-in");
+                io.unobserve(entry.target);
+            }
+        }, { threshold: 0.12, rootMargin: "0px 0px -40px 0px" });
+        items.forEach((el) => io.observe(el));
+        // A safety net: never leave content hidden if the observer misses it.
+        setTimeout(() => {
+            for (const el of items) el.classList.add("az-in");
+        }, 2200);
+    });
+</norsa:script>
+
+<div class="flex min-h-screen flex-col bg-stone-50 text-stone-900 antialiased">
+    {#if azNotice !== ""}
+    <div class="border-b border-emerald-200 bg-emerald-50">
+        <div class="mx-auto flex max-w-6xl items-center gap-3 px-5 py-3 text-sm text-emerald-900">
+            <span class="flex-1">{azNotice}</span>
+            <button type="button" onclick={azDismiss} class="rounded-md px-2 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100">Dismiss</button>
+        </div>
+    </div>
+    {/if}
+
+    <slot />
+
+    <footer class="mt-auto border-t border-stone-200 bg-white">
+        <div class="mx-auto grid max-w-6xl gap-10 px-5 py-12 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+                <p class="font-serif text-lg font-semibold tracking-tight text-stone-900">Azmayn</p>
+                <p class="mt-3 max-w-xs text-sm leading-6 text-stone-600">Shoes, eyewear, bags and denim — delivered across Bangladesh. Pay the rider in cash when the parcel reaches your door.</p>
+                <div class="mt-4 flex items-center gap-2">
+                    <a href="https://instagram.com" class="flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 text-stone-600 hover:border-emerald-700 hover:text-emerald-800"><IconBrandInstagram size="17" /></a>
+                    <a href="https://facebook.com" class="flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 text-stone-600 hover:border-emerald-700 hover:text-emerald-800"><IconBrandFacebook size="17" /></a>
+                </div>
+            </div>
+            <div class="text-sm">
+                <p class="text-xs font-semibold uppercase tracking-wider text-stone-500">Shop</p>
+                <ul class="mt-3 space-y-2 text-stone-700">
+                    <li><a href="/products" class="hover:text-emerald-800">Everything in stock</a></li>
+                    <li><a href="/products?c=Shoes" class="hover:text-emerald-800">Shoes</a></li>
+                    <li><a href="/products?c=Eyewear" class="hover:text-emerald-800">Eyewear</a></li>
+                    <li><a href="/products?c=Bags" class="hover:text-emerald-800">Bags</a></li>
+                    <li><a href="/products?c=Denim" class="hover:text-emerald-800">Denim</a></li>
+                </ul>
+            </div>
+            <div class="text-sm">
+                <p class="text-xs font-semibold uppercase tracking-wider text-stone-500">Help</p>
+                <ul class="mt-3 space-y-2 text-stone-700">
+                    <li><a href="/cart" class="hover:text-emerald-800">Your bag</a></li>
+                    <li><a href="/account" class="hover:text-emerald-800">Track a delivery</a></li>
+                    <li><a href="/forgot-password" class="hover:text-emerald-800">Password recovery</a></li>
+                    <li><a href="/auth" class="hover:text-emerald-800">Sign in</a></li>
+                    <li><a href="/admin" class="hover:text-emerald-800">Staff panel</a></li>
+                </ul>
+            </div>
+            <div class="text-sm">
+                <p class="text-xs font-semibold uppercase tracking-wider text-stone-500">Delivery</p>
+                <ul class="mt-3 space-y-2.5 text-stone-600">
+                    <li class="flex items-start gap-2"><span class="mt-0.5 text-stone-500"><IconCash size="17" /></span>Cash on delivery, no card details</li>
+                    <li class="flex items-start gap-2"><span class="mt-0.5 text-stone-500"><IconTruck size="17" /></span>Steadfast courier, tracked</li>
+                    <li class="flex items-start gap-2"><span class="mt-0.5 text-stone-500"><IconShield size="17" /></span>14-day size swap or return</li>
+                    <li class="flex items-start gap-2"><span class="mt-0.5 text-stone-500"><IconPhone size="17" /></span>We call to confirm every order</li>
+                </ul>
+            </div>
+        </div>
+        <div class="border-t border-stone-200 px-5 py-4 text-center text-xs text-stone-500">Cash on delivery · Steadfast tracking · Made with Norsa</div>
+    </footer>
+</div>
