@@ -3,8 +3,8 @@ import { chmodSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
 const INTERNAL_PORT = 8080;
-const BIN_DIR = join(process.cwd(), "bin");
-const BIN_PATH = join(BIN_DIR, "norsa-server");
+const ROOT_DIR = process.cwd();
+const BIN_PATH = join(ROOT_DIR, "norsa-server");
 
 let proc: ReturnType<typeof Bun.spawn> | null = null;
 let readyPromise: Promise<void> | null = null;
@@ -24,10 +24,10 @@ function ensureServerRunning() {
       // Ignore if already executable on read-only layer
     }
 
-    // The binary serves dist/ relative to its working directory,
-    // and dist/ lives next to it in bin/dist, so run it from bin/.
+    // The binary serves dist/ relative to its working directory, and dist/
+    // lives next to it in the bundle root, so run it from the root.
     proc = Bun.spawn([BIN_PATH], {
-      cwd: BIN_DIR,
+      cwd: ROOT_DIR,
       env: { ...process.env, PORT: String(INTERNAL_PORT) },
       stdout: "inherit",
       stderr: "inherit",
